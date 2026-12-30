@@ -18,6 +18,10 @@
   padding: 0;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 html,
 body {
   width: 100%;
@@ -148,16 +152,18 @@ button:focus-visible {
 /* Home View */
 .home-card {
   flex: 1;
-  display: grid;
-  grid-template-rows: auto 1fr auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 36px 36px 28px;
-  gap: 28px;
+  gap: 24px;
 }
 
 .home-center {
+  flex: 1;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -193,6 +199,10 @@ button:focus-visible {
   border-radius: var(--radius);
   font-size: 14px;
   font-weight: 700;
+}
+
+.mac-warning[hidden] {
+  display: none;
 }
 
 .mac-warning button {
@@ -327,7 +337,7 @@ button:focus-visible {
 
 .preview-stage {
   flex: 1;
-  min-height: 0;
+  min-height: 170px;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -428,7 +438,7 @@ button:focus-visible {
   border-radius: var(--radius);
   padding: 14px;
   flex-shrink: 0;
-  max-height: 290px;
+  max-height: 235px;
 }
 
 .ocr-panel[hidden] {
@@ -483,8 +493,8 @@ button:focus-visible {
 
 .ocr-box {
   width: 100%;
-  min-height: 120px;
-  max-height: 190px;
+  min-height: 96px;
+  max-height: 145px;
   resize: vertical;
   padding: 12px;
   border-radius: var(--radius);
@@ -550,6 +560,10 @@ button:focus-visible {
   background: var(--bg);
   border: 1px solid var(--border);
   border-radius: var(--radius);
+}
+
+.setting-row[hidden] {
+  display: none;
 }
 
 .setting-label {

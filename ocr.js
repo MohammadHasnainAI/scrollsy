@@ -1,10 +1,19 @@
 const fs = require('fs');
 const path = require('path');
+const zlib = require('zlib');
 const { app, nativeImage } = require('electron');
 
 const SLICE_TARGET_HEIGHT = 1800;
 const SLICE_TRIGGER_HEIGHT = 2200;
 const SEAM_SEARCH_RADIUS = 180;
+const MAX_OCR_WIDTH = 2200;
+
+let cachedWorker = null;
+let cachedWorkerKey = '';
+let activeProgressCb = null;
+let activeSliceIndex = 0;
+let activeSliceCount = 1;
+let lastWorkerError = null;
 
 /**
  * Converts an app.asar path to app.asar.unpacked when packaged, because
@@ -73,6 +82,37 @@ function findDirContaining(candidates, label) {
 }
 
 /**
+ * Unpacks eng.traineddata.gz once to userData/ocr-cache/eng.traineddata so future runs
+ * skip gzip decompression and start significantly faster while staying 100% offline.
+ */
+function prepareFastLangPath(langPath, gzip) {
+  if (!gzip) return { langPath, gzip: false };
+  try {
+    const gzFile = path.join(langPath, 'eng.traineddata.gz');
+    if (!fileExists(gzFile)) return { langPath, gzip };
+
+    const cacheDir = path.join(app.getPath('userData'), 'ocr-cache');
+    const cachedFile = path.join(cacheDir, 'eng.traineddata');
+
+    if (fileExists(cachedFile)) {
+      const stat = fs.statSync(cachedFile);
+      if (stat.size > 1024 * 1024) {
+        return { langPath: cacheDir, gzip: false };
+      }
+    }
+
+    fs.mkdirSync(cacheDir, { recursive: true });
+    const compressed = fs.readFileSync(gzFile);
+    const uncompressed = zlib.gunzipSync(compressed);
+    fs.writeFileSync(cachedFile, uncompressed);
+    return { langPath: cacheDir, gzip: false };
+  } catch {
+    // Fall back safely to the bundled .gz file if userData cannot be written.
+    return { langPath, gzip: true };
+  }
+}
+
+/**
  * Resolves all local Tesseract.js runtime files (module, worker script, core folder,
  * and English traineddata) inside app.asar.unpacked (packaged) or node_modules (dev).
  * Never downloads anything from the internet.
@@ -100,15 +140,19 @@ function resolveOfflineTesseract() {
   // Double-check worker script exists
   const workerCandidates = [
     path.join(tesseractDir, 'src', 'worker-script', 'node', 'index.js'),
-    ...bases.map((b) => path.join(b, 'node_modules', 'tesseract.js', 'src', 'worker-script', 'node', 'index.js')),
+    ...bases.map((b) =>
+      path.join(b, 'node_modules', 'tesseract.js', 'src', 'worker-script', 'node', 'index.js')
+    ),
     ...bases.map((b) => path.join(b, 'node_modules', 'tesseract.js', 'dist', 'worker.min.js')),
   ];
   const workerPath = workerCandidates.find((p) => fileExists(p));
   if (!workerPath) {
-    throw new Error(`Missing OCR worker script. Checked: ${workerCandidates.slice(0, 4).join(' | ')}`);
+    throw new Error(
+      `Missing OCR worker script. Checked: ${workerCandidates.slice(0, 4).join(' | ')}`
+    );
   }
 
-  // 2. Locate tesseract.js-core directory (hoisted, nested under tesseract.js, or via require.resolve)
+  // 2. Locate tesseract.js-core directory and require real .wasm.js files
   const coreCandidates = [];
   for (const base of bases) {
     coreCandidates.push(path.join(base, 'node_modules', 'tesseract.js-core'));
@@ -192,10 +236,6 @@ function resolveOfflineTesseract() {
   };
 }
 
-/**
- * Computes horizontal luminance change of a single row so tall screenshots
- * are cut strictly on blank/quiet lines between paragraphs.
- */
 function rowInkScore(bitmap, width, row) {
   const stride = width * 4;
   const off = row * stride;
@@ -214,10 +254,6 @@ function rowInkScore(bitmap, width, row) {
   return score;
 }
 
-/**
- * Computes vertical slice ranges for a tall screenshot so Tesseract stays fast
- * and accurate without cutting through lines of text.
- */
 function planVerticalSlices(bitmap, width, height) {
   if (height <= SLICE_TRIGGER_HEIGHT) {
     return [{ y: 0, height }];
@@ -257,29 +293,65 @@ function planVerticalSlices(bitmap, width, height) {
 }
 
 /**
- * Extracts English text offline from a PNG file using Tesseract.js.
- * Loads worker, core WASM, and eng.traineddata.gz strictly from local files.
+ * Converts a nativeImage slice to clean grayscale PNG buffer so Tesseract spends less
+ * CPU time on color channels and binarization while keeping text sharp.
  */
-async function extractTextFromPng(pngPath, onProgress) {
-  if (!pngPath || !fileExists(pngPath)) {
-    throw new Error(`Screenshot file not found: ${pngPath || '(empty)'}`);
+function toFastGrayscalePng(targetImg) {
+  try {
+    const sz = targetImg.getSize();
+    const raw = targetImg.toBitmap();
+    const expected = sz.width * sz.height * 4;
+    if (!raw || raw.length < expected) {
+      return targetImg.toPNG();
+    }
+    const gray = Buffer.from(raw);
+    for (let i = 0; i < expected; i += 4) {
+      // BGRA -> perceptual luminance
+      const lum = Math.round(gray[i + 2] * 0.299 + gray[i + 1] * 0.587 + gray[i] * 0.114);
+      gray[i] = lum;
+      gray[i + 1] = lum;
+      gray[i + 2] = lum;
+      gray[i + 3] = 255;
+    }
+    const grayImg = nativeImage.createFromBitmap(gray, { width: sz.width, height: sz.height });
+    return grayImg.isEmpty() ? targetImg.toPNG() : grayImg.toPNG();
+  } catch {
+    return targetImg.toPNG();
+  }
+}
+
+function handleWorkerLog(msg) {
+  if (!activeProgressCb || !msg) return;
+  const st = String(msg.status || '').toLowerCase();
+  const p = typeof msg.progress === 'number' ? Math.round(msg.progress * 100) : 0;
+
+  if (st.includes('loading tesseract core')) {
+    activeProgressCb({ stage: 'loading-core', current: 1, total: activeSliceCount, percent: p });
+  } else if (st.includes('initializing tesseract')) {
+    activeProgressCb({ stage: 'init-core', current: 1, total: activeSliceCount, percent: p });
+  } else if (st.includes('loading language')) {
+    activeProgressCb({ stage: 'loading-lang', current: 1, total: activeSliceCount, percent: p });
+  } else if (st.includes('initializing api')) {
+    activeProgressCb({ stage: 'init-api', current: 1, total: activeSliceCount, percent: p });
+  } else if (st === 'recognizing text' && typeof msg.progress === 'number') {
+    const overall = (activeSliceIndex + msg.progress) / Math.max(1, activeSliceCount);
+    activeProgressCb({
+      stage: 'recognizing',
+      current: activeSliceIndex + 1,
+      total: activeSliceCount,
+      percent: Math.round(overall * 100),
+    });
+  }
+}
+
+async function getOrCreateWorker(offline) {
+  const fastLang = prepareFastLangPath(offline.langPath, offline.gzip);
+  const key = `${offline.workerPath}|${offline.corePath}|${fastLang.langPath}|${fastLang.gzip}`;
+  if (cachedWorker && cachedWorkerKey === key) {
+    return cachedWorker;
   }
 
-  const img = nativeImage.createFromPath(pngPath);
-  if (img.isEmpty()) {
-    throw new Error('Could not open the captured screenshot for text reading.');
-  }
-
-  const { width, height } = img.getSize();
-  if (width < 4 || height < 4) {
-    throw new Error('The screenshot is too small to read text from.');
-  }
-
-  if (onProgress) {
-    onProgress({ stage: 'loading', current: 1, total: 1, percent: 0 });
-  }
-
-  const offline = resolveOfflineTesseract();
+  await terminateOcrWorker();
 
   let createWorker;
   try {
@@ -295,46 +367,26 @@ async function extractTextFromPng(pngPath, onProgress) {
     throw new Error(`Offline text reader failed to initialize from ${offline.tesseractDir}.`);
   }
 
-  let slices = [{ y: 0, height }];
-  if (height > SLICE_TRIGGER_HEIGHT) {
-    const bitmap = img.toBitmap();
-    if (bitmap && bitmap.length >= width * height * 4) {
-      slices = planVerticalSlices(bitmap, width, height);
-    }
-  }
-
-  let currentSliceIndex = 0;
-  let lastWorkerError = null;
-
+  lastWorkerError = null;
   const workerOptions = {
     workerPath: offline.workerPath,
     corePath: offline.corePath,
-    langPath: offline.langPath,
-    gzip: offline.gzip,
+    langPath: fastLang.langPath,
+    gzip: fastLang.gzip,
     cacheMethod: 'none',
     workerBlobURL: false,
     errorHandler: (err) => {
       const msg = err && err.message ? err.message : String(err || '');
       if (msg) lastWorkerError = msg;
     },
-    logger: (msg) => {
-      if (!onProgress || !msg) return;
-      if (msg.status === 'recognizing text' && typeof msg.progress === 'number') {
-        const idx = currentSliceIndex;
-        const overall = (idx + msg.progress) / slices.length;
-        onProgress({
-          stage: 'recognizing',
-          current: idx + 1,
-          total: slices.length,
-          percent: Math.round(overall * 100),
-        });
-      }
-    },
+    logger: handleWorkerLog,
   };
 
   let worker;
   try {
     worker = await createWorker('eng', 1, workerOptions);
+    // Automatic layout analysis (PSM 3) skips unnecessary orientation/script detection work.
+    await worker.setParameters({ tessedit_pageseg_mode: '3' });
   } catch (err) {
     const detail = lastWorkerError || (err && err.message ? err.message : '');
     throw new Error(
@@ -344,11 +396,81 @@ async function extractTextFromPng(pngPath, onProgress) {
     );
   }
 
+  cachedWorker = worker;
+  cachedWorkerKey = key;
+  return worker;
+}
+
+async function terminateOcrWorker() {
+  const w = cachedWorker;
+  cachedWorker = null;
+  cachedWorkerKey = '';
+  if (w) {
+    try {
+      await w.terminate();
+    } catch {
+      // Ignore termination cleanup errors
+    }
+  }
+}
+
+/**
+ * Extracts English text offline from a PNG file using Tesseract.js.
+ * Reuses a warm worker and caches the unpacked English dictionary locally
+ * so repeated runs start fast with zero internet downloads.
+ */
+async function extractTextFromPng(pngPath, onProgress) {
+  if (!pngPath || !fileExists(pngPath)) {
+    throw new Error(`Screenshot file not found: ${pngPath || '(empty)'}`);
+  }
+
+  let img = nativeImage.createFromPath(pngPath);
+  if (img.isEmpty()) {
+    throw new Error('Could not open the captured screenshot for text reading.');
+  }
+
+  let { width, height } = img.getSize();
+  if (width < 4 || height < 4) {
+    throw new Error('The screenshot is too small to read text from.');
+  }
+
+  // Gently downscale ultra-wide 4K+ screenshots to keep OCR snappy without hurting readability.
+  if (width > MAX_OCR_WIDTH) {
+    const ratio = MAX_OCR_WIDTH / width;
+    img = img.resize({
+      width: MAX_OCR_WIDTH,
+      height: Math.max(4, Math.round(height * ratio)),
+      quality: 'good',
+    });
+    const sz = img.getSize();
+    width = sz.width;
+    height = sz.height;
+  }
+
+  let slices = [{ y: 0, height }];
+  if (height > SLICE_TRIGGER_HEIGHT) {
+    const bitmap = img.toBitmap();
+    if (bitmap && bitmap.length >= width * height * 4) {
+      slices = planVerticalSlices(bitmap, width, height);
+    }
+  }
+
+  activeProgressCb = onProgress || null;
+  activeSliceIndex = 0;
+  activeSliceCount = slices.length;
+
+  if (onProgress) {
+    onProgress({ stage: 'loading', current: 1, total: slices.length, percent: 0 });
+  }
+
+  const offline = resolveOfflineTesseract();
+  const worker = await getOrCreateWorker(offline);
+
   try {
     const parts = [];
 
     for (let i = 0; i < slices.length; i++) {
-      currentSliceIndex = i;
+      activeSliceIndex = i;
       const slice = slices[i];
       if (onProgress) {
         onProgress({
@@ -361,7 +483,7 @@ async function extractTextFromPng(pngPath, onProgress) {
 
       const targetImg =
         slices.length === 1 ? img : img.crop({ x: 0, y: slice.y, width, height: slice.height });
-      const pngBuffer = targetImg.toPNG();
+      const pngBuffer = toFastGrayscalePng(targetImg);
       if (!pngBuffer || pngBuffer.length === 0) {
         continue;
       }
@@ -380,6 +502,7 @@ async function extractTextFromPng(pngPath, onProgress) {
 
     return parts.join('\n');
   } catch (err) {
+    await terminateOcrWorker();
     const detail = lastWorkerError || (err && err.message ? err.message : '');
     throw new Error(
       detail
@@ -387,18 +510,13 @@ async function extractTextFromPng(pngPath, onProgress) {
         : 'Could not read text from this screenshot.'
     );
   } finally {
-    if (worker) {
-      try {
-        await worker.terminate();
-      } catch {
-        // Ignore termination cleanup errors
-      }
-    }
+    activeProgressCb = null;
   }
 }
 
 module.exports = {
   extractTextFromPng,
+  terminateOcrWorker,
   planVerticalSlices,
   resolveOfflineTesseract,
   toUnpackedPath,

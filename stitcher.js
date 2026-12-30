@@ -1,7 +1,9 @@
 /**
  * Scrollsy Scroll Stitcher
- * Pure JavaScript center-band row-overlap stitching engine.
- * Works offline inside Electron and preserves native pixel byte order.
+ * Pure JavaScript adaptive moving-region row-overlap stitching engine.
+ * Works offline inside Electron and handles both plain webpages and multi-pane
+ * desktop apps (File Explorer, browsers, settings, chat apps) with tall fixed
+ * toolbars, sticky headers/footers, fixed left/right sidebars, and hover rows.
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) {
@@ -12,12 +14,9 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
 
-  /**
-   * Samples evenly spaced columns inside the center band (avoiding left margin and right scrollbar).
-   */
   function sampleColumns(width, maxSamples) {
-    const left = Math.min(Math.floor(width * 0.12), Math.max(8, Math.floor(width * 0.10)));
-    const rightSkip = Math.min(Math.floor(width * 0.12), Math.max(20, Math.floor(width * 0.08)));
+    const left = Math.min(Math.floor(width * 0.04), 24);
+    const rightSkip = Math.min(Math.floor(width * 0.04), 24);
     const safeLeft = Math.max(0, left);
     const safeRight = Math.max(safeLeft + 1, width - rightSkip);
     const span = safeRight - safeLeft;
@@ -45,13 +44,135 @@
     return sum / (n * 3);
   }
 
+  function colAvgDiff(bufA, bufB, width, colX, top, bottom) {
+    const stride = width * 4;
+    const usableH = bottom - top;
+    const rowSteps = Math.min(64, Math.max(1, usableH));
+    const px = colX * 4;
+    let sum = 0;
+    for (let i = 0; i < rowSteps; i++) {
+      const y = top + Math.floor((i * (usableH - 1)) / Math.max(1, rowSteps - 1));
+      const off = y * stride + px;
+      sum +=
+        Math.abs(bufA[off] - bufB[off]) +
+        Math.abs(bufA[off + 1] - bufB[off + 1]) +
+        Math.abs(bufA[off + 2] - bufB[off + 2]);
+    }
+    return sum / (rowSteps * 3);
+  }
+
   /**
-   * Measures motion inside the center band (ignoring sticky top/bottom 50px).
-   * Detects real movement even on white/sparse text pages.
+   * Checks how many columns in a row actually changed between frame A and frame B.
+   * Distinguishes real scrolling rows (multiple changed pixels across width) from
+   * completely static toolbars/headers or blinking cursors.
    */
+  function rowChangedFraction(bufA, bufB, row, width, cols) {
+    const off = row * width * 4;
+    let changed = 0;
+    const n = cols.length;
+    for (let i = 0; i < n; i++) {
+      const p = off + cols[i] * 4;
+      const d =
+        Math.abs(bufA[p] - bufB[p]) +
+        Math.abs(bufA[p + 1] - bufB[p + 1]) +
+        Math.abs(bufA[p + 2] - bufB[p + 2]);
+      if (d > 9) {
+        changed += 1;
+      }
+    }
+    return changed / n;
+  }
+
+  /**
+   * Automatically detects the moving vertical band [top .. bottom) and the moving
+   * columns inside it, so tall fixed headers/ribbons, fixed bottom status bars,
+   * fixed left navigation sidebars, and fixed right preview panes (e.g. Windows
+   * File Explorer, VS Code, Slack, Gmail, browsers) are ignored automatically.
+   */
+  function detectMovingRegion(bufA, bufB, width, height, baseCols) {
+    const maxTop = Math.floor(height * 0.42);
+    const maxBot = Math.floor(height * 0.28);
+
+    // 1. First measure which columns actually moved across the middle 60% of the frame.
+    const probeTop = Math.floor(height * 0.22);
+    const probeBot = Math.max(probeTop + 20, Math.floor(height * 0.85));
+    const allCols = sampleColumns(width, 128);
+    const movingCols = [];
+
+    for (let i = 0; i < allCols.length; i++) {
+      const x = allCols[i];
+      if (colAvgDiff(bufA, bufB, width, x, probeTop, probeBot) > 1.2) {
+        movingCols.push(x);
+      }
+    }
+
+    // Use moving columns if we found a meaningful scrollable strip; otherwise use baseCols.
+    const regionCols =
+      movingCols.length >= 6 ? Int32Array.from(movingCols) : baseCols;
+
+    // 2. Scan down from top to skip static toolbars/ribbons/tabs/sticky headers.
+    let dynTop = 0;
+    for (let y = 0; y < maxTop; y++) {
+      if (rowChangedFraction(bufA, bufB, y, width, regionCols) > 0.035) {
+        break;
+      }
+      dynTop = y + 1;
+    }
+
+    // 3. Scan up from bottom to skip static status bars/sticky footers.
+    let dynBottom = height;
+    const minBottom = height - maxBot;
+    for (let y = height - 1; y >= minBottom; y--) {
+      if (rowChangedFraction(bufA, bufB, y, width, regionCols) > 0.035) {
+        break;
+      }
+      dynBottom = y;
+    }
+
+    // Guard against over-trimming on very sparse pages.
+    if (dynBottom - dynTop < Math.max(36, Math.floor(height * 0.30))) {
+      const fallbackMargin = Math.min(50, Math.floor(height * 0.16));
+      dynTop = fallbackMargin;
+      dynBottom = height - fallbackMargin;
+    }
+
+    // 4. Recompute active columns strictly inside [dynTop .. dynBottom) with higher precision.
+    const finalMoving = [];
+    for (let i = 0; i < allCols.length; i++) {
+      const x = allCols[i];
+      if (colAvgDiff(bufA, bufB, width, x, dynTop, dynBottom) > 1.1) {
+        finalMoving.push(x);
+      }
+    }
+
+    const activeCols =
+      finalMoving.length >= 6
+        ? Int32Array.from(finalMoving)
+        : regionCols.length >= 6
+          ? regionCols
+          : baseCols;
+
+    // Cap to at most 64 evenly distributed active columns for ultra-fast matching.
+    let matchCols = activeCols;
+    if (activeCols.length > 64) {
+      const slim = new Int32Array(64);
+      for (let i = 0; i < 64; i++) {
+        slim[i] = activeCols[Math.floor((i * (activeCols.length - 1)) / 63)];
+      }
+      matchCols = slim;
+    }
+
+    return {
+      top: dynTop,
+      bottom: dynBottom,
+      cols: matchCols,
+      movingColCount: finalMoving.length,
+    };
+  }
+
   function frameMotionStats(bufA, bufB, width, top, bottom, cols) {
     const usableH = bottom - top;
-    const rowSteps = Math.min(48, Math.max(1, usableH));
+    const rowSteps = Math.min(64, Math.max(1, usableH));
     let total = 0;
     let changedRows = 0;
     for (let i = 0; i < rowSteps; i++) {
@@ -122,9 +243,8 @@
   /**
    * Computes vertical scroll shift `dy` in `[minShift .. maxShift]` where:
    *   rows [top + dy .. bottom - 1] of bufA match rows [top .. bottom - 1 - dy] of bufB.
-   * Accepts overlaps from 20% up to ~99% of usable center height so both slow scrolls
-   * and large jumps up to 80% of the viewport stitch cleanly.
-   * Uses active (text/detail) rows during coarse search so sparse white pages never drop the true shift.
+   * Uses trimmed anchor error (dropping worst 15% of anchors) so mouse hover highlights
+   * (like the selected blue row in Windows File Explorer) never reject a valid match.
    */
   function findVerticalShift(bufA, bufB, width, top, bottom, cols) {
     const usableH = bottom - top;
@@ -135,27 +255,27 @@
     const maxShift = usableH - minOverlap;
     if (maxShift < minShift) return null;
 
-    // Scan every single pixel shift so odd scroll offsets on tall viewports with thin text are never skipped.
-    const step = 1;
     const coarseChecks = 20;
-    const anchors = selectAnchorOffsets(bufB, top, bottom, width, cols, 24);
+    const anchors = selectAnchorOffsets(bufB, top, bottom, width, cols, 28);
     const candidates = [];
 
-    for (let dy = minShift; dy <= maxShift; dy += step) {
+    for (let dy = minShift; dy <= maxShift; dy++) {
       const overlap = usableH - dy;
       let errSum = 0;
       let checked = 0;
+      let bad = 0;
       let rejected = false;
 
       if (anchors.length >= 4) {
-        // Test active text rows in bufB that fall inside the overlap window [0 .. overlap - 1]
         for (let i = 0; i < anchors.length; i++) {
           const offset = anchors[i];
           if (offset >= overlap) break;
           const d = rowDiff(bufA, top + dy + offset, bufB, top + offset, width, cols);
           errSum += d;
           checked += 1;
-          if (checked >= 4 && errSum / checked > 18.0) {
+          if (d > 14.0) bad += 1;
+          // Tolerate up to 25% bad rows during coarse pass (e.g. a hovered/selected row)
+          if (checked >= 6 && bad / checked > 0.35 && errSum / checked > 18.0) {
             rejected = true;
             break;
           }
@@ -165,12 +285,14 @@
       if (!rejected && checked < 4) {
         errSum = 0;
         checked = 0;
+        bad = 0;
         for (let i = 0; i < coarseChecks; i++) {
           const offset = Math.floor((i * (overlap - 1)) / Math.max(1, coarseChecks - 1));
           const d = rowDiff(bufA, top + dy + offset, bufB, top + offset, width, cols);
           errSum += d;
           checked += 1;
-          if (checked >= 6 && errSum / checked > 16.0) {
+          if (d > 14.0) bad += 1;
+          if (checked >= 6 && bad / checked > 0.35 && errSum / checked > 16.0) {
             rejected = true;
             break;
           }
@@ -179,8 +301,7 @@
 
       if (!rejected && checked > 0) {
         const coarseErr = errSum / checked;
-        if (coarseErr < 10.5) {
-          // Prefer candidates that match more anchor text rows and larger overlap
+        if (coarseErr < 13.0) {
           candidates.push({ dy, coarseErr, overlap });
         }
       }
@@ -189,7 +310,7 @@
     if (candidates.length === 0) return null;
 
     candidates.sort((a, b) => {
-      if (Math.abs(a.coarseErr - b.coarseErr) < 0.5) {
+      if (Math.abs(a.coarseErr - b.coarseErr) < 0.6) {
         return b.overlap - a.overlap;
       }
       return a.coarseErr - b.coarseErr;
@@ -197,9 +318,9 @@
 
     const seen = new Set();
     const toVerify = [];
-    for (let i = 0; i < Math.min(candidates.length, 40); i++) {
+    for (let i = 0; i < Math.min(candidates.length, 44); i++) {
       const base = candidates[i].dy;
-      for (let delta = -step; delta <= step; delta++) {
+      for (let delta = -1; delta <= 1; delta++) {
         const dy = base + delta;
         if (dy >= minShift && dy <= maxShift && !seen.has(dy)) {
           seen.add(dy);
@@ -212,21 +333,32 @@
     for (let i = 0; i < toVerify.length; i++) {
       const dy = toVerify[i];
       const overlap = usableH - dy;
-      // Verify active text rows inside this overlap window so white-space cannot mask a wrong shift
-      let anchorSum = 0;
-      let anchorCount = 0;
+
+      const anchorErrs = [];
       for (let a = 0; a < anchors.length; a++) {
         const offset = anchors[a];
         if (offset >= overlap) break;
-        anchorSum += rowDiff(bufA, top + dy + offset, bufB, top + offset, width, cols);
-        anchorCount += 1;
+        anchorErrs.push(rowDiff(bufA, top + dy + offset, bufB, top + offset, width, cols));
       }
 
-      if (anchorCount < 3 && regionTexture(bufB, top, top + overlap, width, cols) < 1.6) {
+      if (anchorErrs.length < 3 && regionTexture(bufB, top, top + overlap, width, cols) < 1.6) {
         continue;
       }
 
-      const checks = Math.min(64, overlap);
+      // Compute trimmed anchor error (drops worst 15% so a single hovered/selected row won't break matching)
+      let anchorTrimMean = 0;
+      if (anchorErrs.length > 0) {
+        anchorErrs.sort((a, b) => a - b);
+        const keep =
+          anchorErrs.length >= 6
+            ? Math.max(4, Math.floor(anchorErrs.length * 0.85))
+            : anchorErrs.length;
+        let aSum = 0;
+        for (let k = 0; k < keep; k++) aSum += anchorErrs[k];
+        anchorTrimMean = aSum / keep;
+      }
+
+      const checks = Math.min(72, overlap);
       let errSum = 0;
       let goodRows = 0;
       const errors = new Float32Array(checks);
@@ -239,18 +371,28 @@
         if (d <= 10.0) goodRows += 1;
       }
 
-      const anchorMean = anchorCount > 0 ? anchorSum / anchorCount : 0;
-
       const meanErr = errSum / checks;
       const goodFraction = goodRows / checks;
       errors.sort();
-      const p90 = errors[Math.min(checks - 1, Math.floor(checks * 0.9))];
+      const trimCount = Math.max(1, Math.floor(checks * 0.90));
+      let trimSum = 0;
+      for (let k = 0; k < trimCount; k++) trimSum += errors[k];
+      const trimMean = trimSum / trimCount;
+      const p85 = errors[Math.min(checks - 1, Math.floor(checks * 0.85))];
 
-      if (meanErr <= 6.5 && anchorMean <= 9.0 && goodFraction >= 0.85 && p90 <= 16.0) {
-        const combinedErr = anchorCount > 0 ? meanErr * 0.5 + anchorMean * 0.5 : meanErr;
+      // Require strong agreement across the vast majority of rows while tolerating a hovered row or blinking caret.
+      if (
+        trimMean <= 5.5 &&
+        meanErr <= 8.0 &&
+        anchorTrimMean <= 9.0 &&
+        goodFraction >= 0.82 &&
+        p85 <= 14.0
+      ) {
+        const combinedErr =
+          anchorErrs.length > 0 ? trimMean * 0.5 + anchorTrimMean * 0.5 : trimMean;
         const score = combinedErr - (overlap / usableH) * 1.4;
         if (!best || score < best.score) {
-          best = { dy, error: combinedErr, p90, goodFraction, overlap, score };
+          best = { dy, error: combinedErr, p85, goodFraction, overlap, score };
         }
       }
     }
@@ -271,6 +413,7 @@
       this.frameHeight = 0;
       this.topMargin = 0;
       this.bottomMargin = 0;
+      this.marginsLocked = false;
       this.chunks = [];
       this.firstFullFrame = null;
       this.footerChunk = null;
@@ -295,13 +438,13 @@
         };
       }
 
-      // First frame initializes stitching using center band (ignoring top/bottom 50px for sticky bars)
       if (!this.lastFrame) {
         this.width = width;
         this.frameHeight = height;
-        const margin = Math.min(this.stickyMargin, Math.floor(height * 0.16));
-        this.topMargin = margin;
-        this.bottomMargin = margin;
+        const initialMargin = Math.min(this.stickyMargin, Math.floor(height * 0.16));
+        this.topMargin = initialMargin;
+        this.bottomMargin = initialMargin;
+        this.marginsLocked = false;
         this.cols = sampleColumns(width, 64);
 
         const copy = new Uint8Array(bytes.subarray(0, expected));
@@ -337,12 +480,9 @@
         };
       }
 
-      const top = this.topMargin;
-      const bottom = height - this.bottomMargin;
-
-      // Ignore unchanged frames
-      const motion = frameMotionStats(this.lastFrame, bytes, width, top, bottom, this.cols);
-      if (motion.avgDiff < 0.8 && motion.changedRows < 2) {
+      // 1. First check quickly whether the frame moved at all across the whole viewport.
+      const wholeMotion = frameMotionStats(this.lastFrame, bytes, width, 0, height, this.cols);
+      if (wholeMotion.avgDiff < 0.7 && wholeMotion.changedRows < 2) {
         return {
           status: 'duplicate',
           framesCount: this.framesCount,
@@ -351,10 +491,62 @@
         };
       }
 
-      // Find best downward overlap matching center band (ignoring top/bottom sticky bars)
-      const match = findVerticalShift(this.lastFrame, bytes, width, top, bottom, this.cols);
+      // 2. Automatically detect the moving vertical band and moving columns (skips fixed
+      //    toolbars/ribbons, status bars, left sidebars, and right preview panes).
+      const region = detectMovingRegion(this.lastFrame, bytes, width, height, this.cols);
+
+      // If no moving content exists inside the detected region, ignore as unchanged.
+      const regionMotion = frameMotionStats(
+        this.lastFrame,
+        bytes,
+        width,
+        region.top,
+        region.bottom,
+        region.cols
+      );
+      if (regionMotion.avgDiff < 0.8 && regionMotion.changedRows < 2) {
+        return {
+          status: 'duplicate',
+          framesCount: this.framesCount,
+          totalHeight: this.totalHeight,
+          lastShift: 0,
+        };
+      }
+
+      // 3. Find overlap inside the detected moving region first.
+      let matchTop = region.top;
+      let matchBottom = region.bottom;
+      let match = findVerticalShift(
+        this.lastFrame,
+        bytes,
+        width,
+        matchTop,
+        matchBottom,
+        region.cols
+      );
+
+      // Fallback: if dynamic trimming differed from locked margins, try the locked band with active cols.
+      if (!match && this.marginsLocked) {
+        const fbTop = this.topMargin;
+        const fbBottom = height - this.bottomMargin;
+        if (fbTop !== matchTop || fbBottom !== matchBottom) {
+          match = findVerticalShift(this.lastFrame, bytes, width, fbTop, fbBottom, region.cols);
+          if (match) {
+            matchTop = fbTop;
+            matchBottom = fbBottom;
+          }
+        }
+      }
+
       if (!match) {
-        const upMatch = findVerticalShift(bytes, this.lastFrame, width, top, bottom, this.cols);
+        const upMatch = findVerticalShift(
+          bytes,
+          this.lastFrame,
+          width,
+          region.top,
+          region.bottom,
+          region.cols
+        );
         if (upMatch) {
           return {
             status: 'scroll_up',
@@ -372,6 +564,31 @@
         };
       }
 
+      const stride = width * 4;
+
+      // On the first stitched pair, lock sticky top/bottom margins based on the real app layout
+      // so File Explorer ribbons, browser headers, and status bars appear exactly once.
+      if (!this.marginsLocked) {
+        const lockTop = Math.min(Math.floor(height * 0.42), region.top);
+        const lockBotMargin = Math.min(Math.floor(height * 0.28), height - region.bottom);
+        this.topMargin = lockTop;
+        this.bottomMargin = lockBotMargin;
+        this.marginsLocked = true;
+
+        const bodyRows = height - this.bottomMargin;
+        this.chunks = [
+          {
+            data: new Uint8Array(this.firstFullFrame.subarray(0, bodyRows * stride)),
+            height: bodyRows,
+          },
+        ];
+        this.footerChunk =
+          this.bottomMargin > 0
+            ? new Uint8Array(this.firstFullFrame.subarray(bodyRows * stride, expected))
+            : null;
+        this.bodyHeight = bodyRows;
+      }
+
       if (this.bodyHeight + match.dy > this.maxHeight) {
         return {
           status: 'limit',
@@ -381,18 +598,19 @@
         };
       }
 
-      const stride = width * 4;
-      const newStartRow = bottom - match.dy;
+      const sliceBottom = height - this.bottomMargin;
+      const newStartRow = Math.max(this.topMargin, sliceBottom - match.dy);
       const newRows = match.dy;
+      const safeStart = Math.max(0, Math.min(height - newRows, newStartRow));
       const slice = new Uint8Array(
-        bytes.subarray(newStartRow * stride, (newStartRow + newRows) * stride)
+        bytes.subarray(safeStart * stride, (safeStart + newRows) * stride)
       );
 
       this.chunks.push({ data: slice, height: newRows });
       this.bodyHeight += newRows;
 
       if (this.bottomMargin > 0) {
-        this.footerChunk = new Uint8Array(bytes.subarray(bottom * stride, expected));
+        this.footerChunk = new Uint8Array(bytes.subarray(sliceBottom * stride, expected));
       }
 
       this.totalHeight = this.bodyHeight + this.bottomMargin;
@@ -412,7 +630,6 @@
     getResult() {
       if (this.chunks.length === 0) return null;
 
-      // If only 1 frame was ever captured, return the exact original full frame
       if (this.framesCount === 1 && this.firstFullFrame) {
         return {
           buffer: this.firstFullFrame,
@@ -450,6 +667,7 @@
   return {
     ScrollStitcher,
     findVerticalShift,
+    detectMovingRegion,
     frameMotionStats,
     sampleColumns,
   };

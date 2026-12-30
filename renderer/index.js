@@ -55,11 +55,12 @@
 
   function showView(name) {
     stopRecording();
+    const target = name === 'mac-permission' && !state.isMac ? 'home' : name;
     Object.keys(views).forEach((key) => {
-      views[key].classList.toggle('active', key === name);
+      views[key].classList.toggle('active', key === target);
     });
     Object.keys(navBtns).forEach((key) => {
-      navBtns[key].classList.toggle('active', key === name);
+      navBtns[key].classList.toggle('active', key === target);
     });
   }
 
@@ -370,6 +371,16 @@
     if (!progress || !state.readingOcr) return;
     if (progress.stage === 'loading') {
       setOcrStatus('Starting offline text reader...', 'loading');
+    } else if (progress.stage === 'loading-core') {
+      setOcrStatus('Loading offline text engine (one-time per launch)...', 'loading');
+    } else if (progress.stage === 'init-core') {
+      setOcrStatus('Starting offline text engine...', 'loading');
+    } else if (progress.stage === 'loading-lang') {
+      setOcrStatus('Loading offline English dictionary...', 'loading');
+    } else if (progress.stage === 'init-api') {
+      setOcrStatus('Preparing to read text...', 'loading');
+    } else if (progress.stage === 'done') {
+      setOcrStatus('Done — read offline on your computer', 'idle');
     } else if (progress.total && progress.total > 1) {
       setOcrStatus(
         `Reading part ${progress.current} of ${progress.total} (${progress.percent || 0}%)...`,

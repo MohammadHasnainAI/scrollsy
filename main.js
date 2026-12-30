@@ -17,7 +17,7 @@ const path = require('path');
 const fs = require('fs');
 const { pathToFileURL } = require('url');
 const { ScrollStitcher } = require('./stitcher');
-const { extractTextFromPng } = require('./ocr');
+const { extractTextFromPng, terminateOcrWorker } = require('./ocr');
 
 const IS_MAC = process.platform === 'darwin';
 const DEFAULT_SHORTCUT = 'CommandOrControl+Shift+C';
@@ -1176,6 +1176,7 @@ if (!gotSingleLock) {
     cleanupOverlays();
     cleanupTempPreview(lastCapture.pngPath);
     lastCapture.pngPath = null;
+    terminateOcrWorker();
   });
 
   app.on('activate', () => {

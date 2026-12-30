@@ -1,7 +1,7 @@
 {
   "name": "scrollsy",
   "productName": "Scrollsy",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "Offline desktop screenshot, scrolling capture, and text extraction app.",
   "main": "main.js",
   "private": true,
