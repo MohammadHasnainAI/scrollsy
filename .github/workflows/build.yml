@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build-windows:
@@ -41,8 +41,12 @@ jobs:
           if-no-files-found: error
 
   build-mac:
-    name: Mac Installers (.dmg Intel + Apple Silicon)
+    name: Mac Installer (.dmg ${{ matrix.arch }})
     runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, arm64]
     steps:
       - name: Get project code
         uses: actions/checkout@v4
@@ -55,15 +59,76 @@ jobs:
       - name: Install packages
         run: npm install
 
-      - name: Build & ad-hoc sign Mac .dmg (Intel x64 and Apple Silicon arm64)
+      - name: Build & ad-hoc sign Mac .dmg (${{ matrix.arch }})
+        shell: bash
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
-        run: npx electron-builder --mac --x64 --arm64 --publish never
+        run: |
+          set -euo pipefail
 
-      - name: Upload Mac Installers artifact
+          detach_scrollsy_volumes() {
+            shopt -s nullglob
+            sync || true
+            for vol in /Volumes/Scrollsy*; do
+              if [ -e "$vol" ]; then
+                echo "Detaching mounted volume: $vol"
+                hdiutil detach "$vol" -quiet 2>/dev/null \
+                  || hdiutil detach "$vol" -force 2>/dev/null \
+                  || diskutil unmountDisk force "$vol" 2>/dev/null \
+                  || true
+              fi
+            done
+          }
+
+          # Pause Spotlight indexing so background processes do not lock temporary DMG volumes
+          sudo mdutil -a -i off >/dev/null 2>&1 || true
+
+          ARCH="${{ matrix.arch }}"
+          MAX_ATTEMPTS=3
+
+          for attempt in $(seq 1 "$MAX_ATTEMPTS"); do
+            echo "Mac $ARCH build attempt $attempt of $MAX_ATTEMPTS"
+            detach_scrollsy_volumes
+            rm -rf dist
+
+            if npx electron-builder --mac --"$ARCH" --publish never; then
+              if compgen -G "dist/*.dmg" > /dev/null; then
+                echo "Successfully built Mac $ARCH DMG."
+                exit 0
+              fi
+            fi
+
+            if [ "$attempt" -eq "$MAX_ATTEMPTS" ]; then
+              echo "Mac $ARCH build failed after $MAX_ATTEMPTS attempts."
+              detach_scrollsy_volumes
+              exit 1
+            fi
+
+            echo "Attempt $attempt failed. Waiting 5 seconds and cleaning up mounted volumes before retry..."
+            sleep 5
+            detach_scrollsy_volumes
+          done
+
+      - name: Detach any leftover temporary Mac volumes
+        if: always()
+        shell: bash
+        run: |
+          shopt -s nullglob
+          sync || true
+          for vol in /Volumes/Scrollsy*; do
+            if [ -e "$vol" ]; then
+              echo "Cleaning up leftover volume: $vol"
+              hdiutil detach "$vol" -quiet 2>/dev/null \
+                || hdiutil detach "$vol" -force 2>/dev/null \
+                || diskutil unmountDisk force "$vol" 2>/dev/null \
+                || true
+            fi
+          done
+
+      - name: Upload Mac Installer artifact (${{ matrix.arch }})
         uses: actions/upload-artifact@v4
         with:
-          name: Scrollsy-Mac-Installers
+          name: Scrollsy-Mac-${{ matrix.arch }}
           path: dist/*.dmg
           if-no-files-found: error
 
@@ -83,10 +148,16 @@ jobs:
           name: Scrollsy-Windows-Installer
           path: release-files
 
-      - name: Download Mac Installers
+      - name: Download Mac Intel x64 Installer
         uses: actions/download-artifact@v4
         with:
-          name: Scrollsy-Mac-Installers
+          name: Scrollsy-Mac-x64
+          path: release-files
+
+      - name: Download Mac Apple Silicon arm64 Installer
+        uses: actions/download-artifact@v4
+        with:
+          name: Scrollsy-Mac-arm64
           path: release-files
 
       - name: Pick release version tag
