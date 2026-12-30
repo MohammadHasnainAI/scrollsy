@@ -405,6 +405,15 @@ button:focus-visible {
   color: var(--muted);
 }
 
+.ocr-status.loading {
+  color: var(--green-dark);
+}
+
+.ocr-status.error {
+  color: var(--text);
+  font-weight: 700;
+}
+
 .ocr-actions {
   display: flex;
   align-items: center;

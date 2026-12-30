@@ -49,6 +49,7 @@
     recording: false,
     fitMode: true,
     readingOcr: false,
+    ocrRequestId: 0,
   };
 
   function showView(name) {
@@ -61,11 +62,19 @@
     });
   }
 
+  function setOcrStatus(text, tone) {
+    ocrStatus.textContent = text;
+    ocrStatus.classList.toggle('loading', tone === 'loading');
+    ocrStatus.classList.toggle('error', tone === 'error');
+  }
+
   function resetOcrPanel() {
+    state.ocrRequestId += 1;
     state.readingOcr = false;
     ocrPanel.hidden = true;
+    ocrPanel.setAttribute('aria-busy', 'false');
     ocrTextBox.value = '';
-    ocrStatus.textContent = 'Read offline on your computer';
+    setOcrStatus('Read offline on your computer', 'idle');
     btnCopyText.disabled = true;
     btnCopyText.textContent = 'Copy All';
     btnExtractText.disabled = false;
@@ -180,17 +189,36 @@
   // Extract Text (offline Tesseract.js)
   btnExtractText.addEventListener('click', async () => {
     if (state.readingOcr) return;
+    const reqId = state.ocrRequestId + 1;
+    state.ocrRequestId = reqId;
     state.readingOcr = true;
+
     ocrPanel.hidden = false;
+    ocrPanel.setAttribute('aria-busy', 'true');
     ocrTextBox.value = '';
     btnCopyText.disabled = true;
     btnCopyText.textContent = 'Copy All';
     btnExtractText.disabled = true;
     extractLabel.textContent = 'Reading...';
-    ocrStatus.textContent = 'Reading text offline...';
+    setOcrStatus('Starting offline text reader...', 'loading');
 
-    const res = await window.scrollsy.extractText();
+    let res;
+    try {
+      res = await window.scrollsy.extractText();
+    } catch (err) {
+      res = {
+        ok: false,
+        error:
+          err && err.message
+            ? err.message
+            : 'Could not read text from this screenshot. Please try again.',
+      };
+    }
+
+    if (state.ocrRequestId !== reqId) return;
+
     state.readingOcr = false;
+    ocrPanel.setAttribute('aria-busy', 'false');
     btnExtractText.disabled = false;
     extractLabel.textContent = 'Extract Text';
 
@@ -198,14 +226,16 @@
       const exactText = typeof res.text === 'string' ? res.text : '';
       ocrTextBox.value = exactText;
       if (exactText.trim().length === 0) {
-        ocrStatus.textContent = 'No text found.';
+        setOcrStatus('No text found in this screenshot.', 'idle');
         btnCopyText.disabled = true;
       } else {
-        ocrStatus.textContent = 'Read offline on your computer';
+        setOcrStatus('Done — read offline on your computer', 'idle');
         btnCopyText.disabled = false;
       }
     } else {
-      ocrStatus.textContent = (res && res.error) || 'Could not read text from this image.';
+      const message =
+        (res && res.error) || 'Could not read text from this screenshot. Please try again.';
+      setOcrStatus(message, 'error');
       btnCopyText.disabled = true;
     }
   });
@@ -319,10 +349,15 @@
 
   window.scrollsy.onOcrProgress((progress) => {
     if (!progress || !state.readingOcr) return;
-    if (progress.total && progress.total > 1) {
-      ocrStatus.textContent = `Reading part ${progress.current} of ${progress.total} (${progress.percent}%)`;
+    if (progress.stage === 'loading') {
+      setOcrStatus('Starting offline text reader...', 'loading');
+    } else if (progress.total && progress.total > 1) {
+      setOcrStatus(
+        `Reading part ${progress.current} of ${progress.total} (${progress.percent || 0}%)...`,
+        'loading'
+      );
     } else {
-      ocrStatus.textContent = `Reading text offline (${progress.percent || 0}%)`;
+      setOcrStatus(`Reading text offline (${progress.percent || 0}%)...`, 'loading');
     }
   });
 

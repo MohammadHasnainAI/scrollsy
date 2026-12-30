@@ -658,6 +658,13 @@ if (!gotSingleLock) {
     const sessionId = scrollSessionId + 1;
     scrollSessionId = sessionId;
 
+    const dispW = Math.max(1, Math.round(freshDisplay.bounds.width));
+    const dispH = Math.max(1, Math.round(freshDisplay.bounds.height));
+    const safeX = Math.max(0, Math.min(dispW - 20, Math.round(rect.x)));
+    const safeY = Math.max(0, Math.min(dispH - 20, Math.round(rect.y)));
+    const safeW = Math.max(20, Math.min(dispW - safeX, Math.round(rect.width)));
+    const safeH = Math.max(20, Math.min(dispH - safeY, Math.round(rect.height)));
+
     scrollState = {
       active: true,
       sessionId,
@@ -665,19 +672,20 @@ if (!gotSingleLock) {
       capturing: false,
       display: freshDisplay,
       rect: {
-        x: Math.round(rect.x),
-        y: Math.round(rect.y),
-        width: Math.round(rect.width),
-        height: Math.round(rect.height),
-        rx: typeof rect.rx === 'number' ? rect.rx : rect.x / Math.max(1, freshDisplay.bounds.width),
-        ry: typeof rect.ry === 'number' ? rect.ry : rect.y / Math.max(1, freshDisplay.bounds.height),
-        rw: typeof rect.rw === 'number' ? rect.rw : rect.width / Math.max(1, freshDisplay.bounds.width),
-        rh: typeof rect.rh === 'number' ? rect.rh : rect.height / Math.max(1, freshDisplay.bounds.height),
+        x: safeX,
+        y: safeY,
+        width: safeW,
+        height: safeH,
+        rx: typeof rect.rx === 'number' ? Math.max(0, Math.min(1, rect.rx)) : safeX / dispW,
+        ry: typeof rect.ry === 'number' ? Math.max(0, Math.min(1, rect.ry)) : safeY / dispH,
+        rw: typeof rect.rw === 'number' ? Math.max(0.01, Math.min(1, rect.rw)) : safeW / dispW,
+        rh: typeof rect.rh === 'number' ? Math.max(0.01, Math.min(1, rect.rh)) : safeH / dispH,
       },
       stitcher: new ScrollStitcher({ maxHeight: MAX_STITCH_HEIGHT }),
     };
 
-    await wait(320);
+    // Wait briefly so the dimmed selection overlay is fully gone before the first frame is captured.
+    await wait(260);
     if (!scrollState.active || scrollState.sessionId !== sessionId) {
       return;
     }
@@ -724,8 +732,12 @@ if (!gotSingleLock) {
         !scrollFrameWindow.isDestroyed()
       ) {
         applyExactDisplayBounds(scrollFrameWindow, freshDisplay);
+        scrollFrameWindow.setIgnoreMouseEvents(true);
+        scrollFrameWindow.setFocusable(false);
         scrollFrameWindow.webContents.send('scroll-frame:init', { rect: scrollState.rect });
         scrollFrameWindow.showInactive();
+        // Re-apply after showing so wheel events pass through reliably on both Windows and Mac.
+        scrollFrameWindow.setIgnoreMouseEvents(true);
       }
     });
     scrollFrameWindow.loadFile(path.join(__dirname, 'renderer', 'scroll-frame.html'));
@@ -807,11 +819,12 @@ if (!gotSingleLock) {
         }
       }
       if (scrollState.active && scrollState.sessionId === sessionId) {
-        scrollState.timer = setTimeout(tick, 240);
+        scrollState.timer = setTimeout(tick, 180);
       }
     };
 
-    scrollState.timer = setTimeout(tick, 40);
+    // Capture the initial frame right away so clicking Done quickly still produces a crisp image.
+    scrollState.timer = setTimeout(tick, 20);
   }
 
   async function finishScrollingCapture() {
@@ -819,46 +832,76 @@ if (!gotSingleLock) {
     const stitcher = scrollState.stitcher;
     const targetDisplay = scrollState.display;
     const targetRect = scrollState.rect;
-    stopScrollLoop();
+    scrollState.active = false;
+    scrollSessionId += 1;
+    if (scrollState.timer) {
+      clearTimeout(scrollState.timer);
+      scrollState.timer = null;
+    }
 
+    // Hide border and control bar immediately so they never appear in the final frame.
     if (scrollFrameWindow && !scrollFrameWindow.isDestroyed()) {
       scrollFrameWindow.hide();
     }
     if (scrollControlWindow && !scrollControlWindow.isDestroyed()) {
       scrollControlWindow.hide();
     }
-    await wait(60);
+
+    // Wait briefly if an earlier tick is still capturing so stitcher.addFrame never races.
+    let waited = 0;
+    while (scrollState.capturing && waited < 500) {
+      await wait(40);
+      waited += 40;
+    }
 
     try {
-      const finalDisplay = await captureSingleDisplayImage(targetDisplay);
-      if (finalDisplay && !finalDisplay.isEmpty()) {
-        const cropped = cropNativeImageToRect(finalDisplay, targetDisplay, targetRect);
-        const sz = cropped.getSize();
-        stitcher.addFrame(cropped.toBitmap(), sz.width, sz.height);
+      await wait(60);
+      if (targetDisplay && targetRect && stitcher) {
+        const finalDisplay = await captureSingleDisplayImage(targetDisplay);
+        if (finalDisplay && !finalDisplay.isEmpty()) {
+          const cropped = cropNativeImageToRect(finalDisplay, targetDisplay, targetRect);
+          const sz = cropped.getSize();
+          const bitmap = cropped.toBitmap();
+          if (sz.width >= 20 && sz.height >= 20 && bitmap.length >= sz.width * sz.height * 4) {
+            stitcher.addFrame(bitmap, sz.width, sz.height);
+          }
+        }
       }
     } catch {
       // Keep frames captured before Done
+    } finally {
+      cleanupOverlays();
     }
 
-    cleanupOverlays();
+    try {
+      const result = stitcher ? stitcher.getResult() : null;
+      if (!result || !result.buffer || result.width < 1 || result.height < 1) {
+        showMainWindow('home');
+        return;
+      }
 
-    const result = stitcher ? stitcher.getResult() : null;
-    if (!result) {
+      const rawView = Buffer.from(
+        result.buffer.buffer,
+        result.buffer.byteOffset,
+        result.buffer.byteLength
+      );
+      const stitchedImg = nativeImage.createFromBitmap(rawView, {
+        width: result.width,
+        height: result.height,
+      });
+      if (stitchedImg.isEmpty()) {
+        showMainWindow('home');
+        return;
+      }
+      const pngBuffer = stitchedImg.toPNG();
+      if (!pngBuffer || pngBuffer.length === 0) {
+        showMainWindow('home');
+        return;
+      }
+      showPreviewFromPngBuffer(pngBuffer, result.width, result.height, 'scrolling');
+    } catch {
       showMainWindow('home');
-      return;
     }
-
-    const rawView = Buffer.from(
-      result.buffer.buffer,
-      result.buffer.byteOffset,
-      result.buffer.byteLength
-    );
-    const stitchedImg = nativeImage.createFromBitmap(rawView, {
-      width: result.width,
-      height: result.height,
-    });
-    const pngBuffer = stitchedImg.toPNG();
-    showPreviewFromPngBuffer(pngBuffer, result.width, result.height, 'scrolling');
   }
 
   // ---------- IPC Handlers ----------
