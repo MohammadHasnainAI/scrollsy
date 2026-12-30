@@ -22,6 +22,7 @@
   const macSettingsRow = document.getElementById('macSettingsRow');
   const macPermStatus = document.getElementById('macPermStatus');
 
+  const previewBody = document.getElementById('previewBody');
   const previewStage = document.getElementById('previewStage');
   const previewImg = document.getElementById('previewImg');
   const previewSize = document.getElementById('previewSize');
@@ -34,6 +35,8 @@
   const extractLabel = document.getElementById('extractLabel');
   const ocrPanel = document.getElementById('ocrPanel');
   const ocrStatus = document.getElementById('ocrStatus');
+  const ocrProgressTrack = document.getElementById('ocrProgressTrack');
+  const ocrProgressBar = document.getElementById('ocrProgressBar');
   const ocrTextBox = document.getElementById('ocrTextBox');
   const btnCopyText = document.getElementById('btnCopyText');
   const btnCloseOcr = document.getElementById('btnCloseOcr');
@@ -70,15 +73,27 @@
     ocrStatus.classList.toggle('error', tone === 'error');
   }
 
+  function setOcrProgressBar(percent, visible) {
+    if (!ocrProgressTrack || !ocrProgressBar) return;
+    ocrProgressTrack.hidden = !visible;
+    if (visible) {
+      const clamped = Math.max(0, Math.min(100, Math.round(percent || 0)));
+      ocrProgressBar.style.width = `${clamped}%`;
+    }
+  }
+
   function resetOcrPanel() {
     state.ocrRequestId += 1;
     state.readingOcr = false;
     ocrPanel.hidden = true;
+    previewBody.classList.remove('ocr-open');
     ocrPanel.setAttribute('aria-busy', 'false');
     ocrTextBox.value = '';
     setOcrStatus('Read offline on your computer', 'idle');
+    setOcrProgressBar(0, false);
     btnCopyText.disabled = true;
     btnCopyText.textContent = 'Copy All';
+    btnCloseOcr.textContent = 'Hide';
     btnExtractText.disabled = false;
     extractLabel.textContent = 'Extract Text';
   }
@@ -196,13 +211,16 @@
     state.readingOcr = true;
 
     ocrPanel.hidden = false;
+    previewBody.classList.add('ocr-open');
     ocrPanel.setAttribute('aria-busy', 'true');
     ocrTextBox.value = '';
     btnCopyText.disabled = true;
     btnCopyText.textContent = 'Copy All';
+    btnCloseOcr.textContent = 'Cancel';
     btnExtractText.disabled = true;
     extractLabel.textContent = 'Reading...';
-    setOcrStatus('Starting offline text reader...', 'loading');
+    setOcrStatus('Starting offline text reader (5% done · 95% left)', 'loading');
+    setOcrProgressBar(5, true);
 
     let res;
     try {
@@ -223,6 +241,13 @@
     ocrPanel.setAttribute('aria-busy', 'false');
     btnExtractText.disabled = false;
     extractLabel.textContent = 'Extract Text';
+    btnCloseOcr.textContent = 'Hide';
+    setOcrProgressBar(0, false);
+
+    if (res && res.canceled) {
+      setOcrStatus('Stopped. Click Extract Text to try again.', 'idle');
+      return;
+    }
 
     if (res && res.ok) {
       const exactText = typeof res.text === 'string' ? res.text : '';
@@ -259,7 +284,20 @@
   });
 
   btnCloseOcr.addEventListener('click', () => {
+    if (state.readingOcr) {
+      state.ocrRequestId += 1;
+      state.readingOcr = false;
+      window.scrollsy.cancelExtractText();
+      ocrPanel.setAttribute('aria-busy', 'false');
+      btnExtractText.disabled = false;
+      extractLabel.textContent = 'Extract Text';
+      btnCloseOcr.textContent = 'Hide';
+      setOcrProgressBar(0, false);
+      setOcrStatus('Stopped. Click Extract Text to try again.', 'idle');
+      return;
+    }
     ocrPanel.hidden = true;
+    previewBody.classList.remove('ocr-open');
   });
 
   document.getElementById('btnRetake').addEventListener('click', () => window.scrollsy.retake());
@@ -351,13 +389,19 @@
         ? ` · ${payload.framesCount} parts`
         : '';
     previewSize.textContent = `${modeLabel} · ${payload.width} × ${payload.height} px${partsLabel}`;
-    const showScrollWarn = Boolean(payload.mode === 'scrolling' && payload.hadNoOverlap);
-    previewWarnBanner.hidden = !showScrollWarn;
-    if (showScrollWarn) {
+    const maxH = payload.maxHeight || 5000;
+    const isScroll = payload.mode === 'scrolling';
+    if (isScroll && payload.reachedLimit) {
+      previewWarnBanner.hidden = false;
+      previewWarnBanner.textContent = `Reached maximum scroll length (${maxH} px). Scrolling stopped automatically.`;
+    } else if (isScroll && payload.hadNoOverlap) {
+      previewWarnBanner.hidden = false;
       previewWarnBanner.textContent =
         (payload.framesCount || 1) <= 1
           ? 'Scroll slower! No overlap was found between scrolls, so only one screen was saved.'
           : 'Scroll slower! Some parts moved too fast and could not be joined.';
+    } else {
+      previewWarnBanner.hidden = true;
     }
     state.fitMode = true;
     previewStage.classList.add('fit-mode');
@@ -369,25 +413,31 @@
 
   window.scrollsy.onOcrProgress((progress) => {
     if (!progress || !state.readingOcr) return;
+    const pct = Math.max(0, Math.min(100, Math.round(progress.percent || 0)));
+    const left = 100 - pct;
+    const pctText = `${pct}% done · ${left}% left`;
+    setOcrProgressBar(pct, true);
+
     if (progress.stage === 'loading') {
-      setOcrStatus('Starting offline text reader...', 'loading');
+      setOcrStatus(`Starting offline text reader (${pctText})`, 'loading');
     } else if (progress.stage === 'loading-core') {
-      setOcrStatus('Loading offline text engine (one-time per launch)...', 'loading');
+      setOcrStatus(`Loading offline text engine (${pctText})`, 'loading');
     } else if (progress.stage === 'init-core') {
-      setOcrStatus('Starting offline text engine...', 'loading');
+      setOcrStatus(`Starting offline text engine (${pctText})`, 'loading');
     } else if (progress.stage === 'loading-lang') {
-      setOcrStatus('Loading offline English dictionary...', 'loading');
+      setOcrStatus(`Preparing offline English dictionary (${pctText})`, 'loading');
     } else if (progress.stage === 'init-api') {
-      setOcrStatus('Preparing to read text...', 'loading');
+      setOcrStatus(`Preparing to read text (${pctText})`, 'loading');
     } else if (progress.stage === 'done') {
+      setOcrProgressBar(100, true);
       setOcrStatus('Done — read offline on your computer', 'idle');
     } else if (progress.total && progress.total > 1) {
       setOcrStatus(
-        `Reading part ${progress.current} of ${progress.total} (${progress.percent || 0}%)...`,
+        `Reading part ${progress.current} of ${progress.total} (${pctText})`,
         'loading'
       );
     } else {
-      setOcrStatus(`Reading text offline (${progress.percent || 0}%)...`, 'loading');
+      setOcrStatus(`Reading text offline (${pctText})`, 'loading');
     }
   });
 

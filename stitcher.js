@@ -424,6 +424,7 @@
       this.cols = null;
       this.stitchedOnce = false;
       this.hadNoOverlap = false;
+      this.reachedLimit = false;
     }
 
     addFrame(buffer, width, height) {
@@ -466,6 +467,8 @@
           status: 'first',
           framesCount: this.framesCount,
           totalHeight: this.totalHeight,
+          maxHeight: this.maxHeight,
+          reachedLimit: false,
           lastShift: 0,
         };
       }
@@ -589,11 +592,14 @@
         this.bodyHeight = bodyRows;
       }
 
-      if (this.bodyHeight + match.dy > this.maxHeight) {
+      if (this.bodyHeight + this.bottomMargin + match.dy > this.maxHeight) {
+        this.reachedLimit = true;
         return {
           status: 'limit',
           framesCount: this.framesCount,
           totalHeight: this.totalHeight,
+          maxHeight: this.maxHeight,
+          reachedLimit: true,
           lastShift: 0,
         };
       }
@@ -618,10 +624,25 @@
       this.stitchedOnce = true;
       this.lastFrame = new Uint8Array(bytes.subarray(0, expected));
 
+      if (this.totalHeight >= this.maxHeight) {
+        this.reachedLimit = true;
+        return {
+          status: 'limit',
+          framesCount: this.framesCount,
+          totalHeight: this.totalHeight,
+          maxHeight: this.maxHeight,
+          reachedLimit: true,
+          lastShift: match.dy,
+          overlap: match.overlap,
+        };
+      }
+
       return {
         status: 'stitched',
         framesCount: this.framesCount,
         totalHeight: this.totalHeight,
+        maxHeight: this.maxHeight,
+        reachedLimit: false,
         lastShift: match.dy,
         overlap: match.overlap,
       };
@@ -637,6 +658,8 @@
           height: this.frameHeight,
           framesCount: 1,
           hadNoOverlap: this.hadNoOverlap,
+          reachedLimit: this.reachedLimit,
+          maxHeight: this.maxHeight,
         };
       }
 
@@ -660,6 +683,8 @@
         height: finalHeight,
         framesCount: this.framesCount,
         hadNoOverlap: this.hadNoOverlap,
+        reachedLimit: this.reachedLimit,
+        maxHeight: this.maxHeight,
       };
     }
   }

@@ -22,17 +22,39 @@
       }
 
       .bar {
+        position: relative;
         display: flex;
         align-items: center;
         justify-content: space-between;
         gap: 10px;
         height: 68px;
         margin: 6px;
-        padding: 8px 12px;
+        padding: 8px 12px 12px;
         background: #111111;
         color: #FFFFFF;
         border-radius: 2px;
         border: 2px solid #14532D;
+        overflow: hidden;
+      }
+
+      .limit-track {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        height: 4px;
+        background: #666666;
+      }
+
+      .limit-fill {
+        height: 100%;
+        width: 0%;
+        background: #14532D;
+        transition: width 160ms ease;
+      }
+
+      .bar.limit .limit-fill {
+        background: #E6F4EA;
       }
 
       .info {
@@ -60,12 +82,14 @@
         white-space: nowrap;
       }
 
-      .bar.warn {
+      .bar.warn,
+      .bar.limit {
         background: #111111;
         border-color: #FFFFFF;
       }
 
-      .bar.warn .sub {
+      .bar.warn .sub,
+      .bar.limit .sub {
         color: #E6F4EA;
       }
 
@@ -84,8 +108,8 @@
         align-items: center;
         justify-content: center;
         gap: 6px;
-        height: 44px;
-        padding: 0 16px;
+        height: 42px;
+        padding: 0 15px;
         border-radius: 2px;
         border: 1px solid transparent;
         font-family: "Segoe UI", -apple-system, sans-serif;
@@ -137,7 +161,7 @@
     <div id="bar" class="bar">
       <div class="info">
         <div id="statusTitle" class="title">Scroll slowly down</div>
-        <div id="statusSub" class="sub">1 part captured</div>
+        <div id="statusSub" class="sub">1 part · 0 / 5000 px</div>
       </div>
 
       <div class="buttons">
@@ -155,6 +179,10 @@
           </svg>
           <span>Cancel</span>
         </button>
+      </div>
+
+      <div class="limit-track" aria-hidden="true">
+        <div id="limitFill" class="limit-fill"></div>
       </div>
     </div>
 

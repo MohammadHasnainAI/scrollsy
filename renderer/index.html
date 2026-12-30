@@ -92,29 +92,34 @@
           Scroll slower! No overlap was found between scrolls, so only one screen was saved.
         </div>
 
-        <div id="previewStage" class="preview-stage fit-mode">
-          <img id="previewImg" alt="Captured screenshot preview" />
-        </div>
-
-        <!-- Extracted Text Panel (offline Tesseract.js) -->
-        <div id="ocrPanel" class="ocr-panel" hidden>
-          <div class="ocr-header">
-            <div style="min-width: 0; flex: 1;">
-              <div class="ocr-title">Extracted Text</div>
-              <div id="ocrStatus" class="ocr-status">Read offline on your computer</div>
-            </div>
-            <div class="ocr-actions">
-              <button id="btnCopyText" class="icon-btn" type="button" disabled>Copy All</button>
-              <button id="btnCloseOcr" class="icon-btn" type="button">Hide</button>
-            </div>
+        <div id="previewBody" class="preview-body">
+          <div id="previewStage" class="preview-stage fit-mode">
+            <img id="previewImg" alt="Captured screenshot preview" />
           </div>
-          <textarea
-            id="ocrTextBox"
-            class="ocr-box"
-            readonly
-            aria-label="Extracted text"
-            placeholder="Text read from the screenshot will appear here."
-          ></textarea>
+
+          <!-- Extracted Text Panel (offline Tesseract.js) -->
+          <div id="ocrPanel" class="ocr-panel" hidden>
+            <div class="ocr-header">
+              <div style="min-width: 0; flex: 1;">
+                <div class="ocr-title">Extracted Text</div>
+                <div id="ocrStatus" class="ocr-status">Read offline on your computer</div>
+              </div>
+              <div class="ocr-actions">
+                <button id="btnCopyText" class="icon-btn" type="button" disabled>Copy All</button>
+                <button id="btnCloseOcr" class="icon-btn" type="button">Hide</button>
+              </div>
+            </div>
+            <div id="ocrProgressTrack" class="ocr-progress-track" hidden>
+              <div id="ocrProgressBar" class="ocr-progress-bar"></div>
+            </div>
+            <textarea
+              id="ocrTextBox"
+              class="ocr-box"
+              readonly
+              aria-label="Extracted text"
+              placeholder="Text read from the screenshot will appear here."
+            ></textarea>
+          </div>
         </div>
 
         <div class="preview-actions">

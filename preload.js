@@ -17,6 +17,7 @@ contextBridge.exposeInMainWorld('scrollsy', {
   copyImage: () => ipcRenderer.invoke('preview:copy'),
   saveImage: () => ipcRenderer.invoke('preview:save'),
   extractText: () => ipcRenderer.invoke('preview:extract-text'),
+  cancelExtractText: () => ipcRenderer.send('preview:cancel-ocr'),
   copyText: (text) => ipcRenderer.invoke('preview:copy-text', text),
   retake: () => ipcRenderer.send('capture:start'),
 

@@ -1,12 +1,17 @@
 const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
+const { promisify } = require('util');
 const { app, nativeImage } = require('electron');
+
+const gunzipAsync = promisify(zlib.gunzip);
 
 const SLICE_TARGET_HEIGHT = 1800;
 const SLICE_TRIGGER_HEIGHT = 2200;
 const SEAM_SEARCH_RADIUS = 180;
 const MAX_OCR_WIDTH = 2200;
+const INIT_TIMEOUT_MS = 45000;
+const SLICE_TIMEOUT_MS = 60000;
 
 let cachedWorker = null;
 let cachedWorkerKey = '';
@@ -14,6 +19,17 @@ let activeProgressCb = null;
 let activeSliceIndex = 0;
 let activeSliceCount = 1;
 let lastWorkerError = null;
+let activeRunId = 0;
+
+function withTimeout(promise, ms, label) {
+  let timer;
+  const timeoutPromise = new Promise((_resolve, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error(`${label} timed out after ${Math.round(ms / 1000)} seconds.`));
+    }, ms);
+  });
+  return Promise.race([promise, timeoutPromise]).finally(() => clearTimeout(timer));
+}
 
 /**
  * Converts an app.asar path to app.asar.unpacked when packaged, because
@@ -82,10 +98,10 @@ function findDirContaining(candidates, label) {
 }
 
 /**
- * Unpacks eng.traineddata.gz once to userData/ocr-cache/eng.traineddata so future runs
- * skip gzip decompression and start significantly faster while staying 100% offline.
+ * Unpacks eng.traineddata.gz once asynchronously to userData/ocr-cache/eng.traineddata
+ * using an atomic rename so future launches skip decompression while staying 100% offline.
  */
-function prepareFastLangPath(langPath, gzip) {
+async function prepareFastLangPath(langPath, gzip, onProgress) {
   if (!gzip) return { langPath, gzip: false };
   try {
     const gzFile = path.join(langPath, 'eng.traineddata.gz');
@@ -95,16 +111,32 @@ function prepareFastLangPath(langPath, gzip) {
     const cachedFile = path.join(cacheDir, 'eng.traineddata');
 
     if (fileExists(cachedFile)) {
-      const stat = fs.statSync(cachedFile);
+      const stat = await fs.promises.stat(cachedFile);
       if (stat.size > 1024 * 1024) {
         return { langPath: cacheDir, gzip: false };
       }
     }
 
-    fs.mkdirSync(cacheDir, { recursive: true });
-    const compressed = fs.readFileSync(gzFile);
-    const uncompressed = zlib.gunzipSync(compressed);
-    fs.writeFileSync(cachedFile, uncompressed);
+    if (onProgress) {
+      onProgress({ stage: 'loading-lang', current: 1, total: activeSliceCount, percent: 15 });
+    }
+
+    await fs.promises.mkdir(cacheDir, { recursive: true });
+    const compressed = await fs.promises.readFile(gzFile);
+
+    if (onProgress) {
+      onProgress({ stage: 'loading-lang', current: 1, total: activeSliceCount, percent: 45 });
+    }
+
+    const uncompressed = await gunzipAsync(compressed);
+    const tmpFile = path.join(cacheDir, `eng.traineddata.${process.pid}.tmp`);
+    await fs.promises.writeFile(tmpFile, uncompressed);
+    await fs.promises.rename(tmpFile, cachedFile);
+
+    if (onProgress) {
+      onProgress({ stage: 'loading-lang', current: 1, total: activeSliceCount, percent: 85 });
+    }
+
     return { langPath: cacheDir, gzip: false };
   } catch {
     // Fall back safely to the bundled .gz file if userData cannot be written.
@@ -137,7 +169,6 @@ function resolveOfflineTesseract() {
     'tesseract.js package'
   ).replace(/[/\\]+$/, '');
 
-  // Double-check worker script exists
   const workerCandidates = [
     path.join(tesseractDir, 'src', 'worker-script', 'node', 'index.js'),
     ...bases.map((b) =>
@@ -292,10 +323,6 @@ function planVerticalSlices(bitmap, width, height) {
   return slices;
 }
 
-/**
- * Converts a nativeImage slice to clean grayscale PNG buffer so Tesseract spends less
- * CPU time on color channels and binarization while keeping text sharp.
- */
 function toFastGrayscalePng(targetImg) {
   try {
     const sz = targetImg.getSize();
@@ -306,7 +333,6 @@ function toFastGrayscalePng(targetImg) {
     }
     const gray = Buffer.from(raw);
     for (let i = 0; i < expected; i += 4) {
-      // BGRA -> perceptual luminance
       const lum = Math.round(gray[i + 2] * 0.299 + gray[i + 1] * 0.587 + gray[i] * 0.114);
       gray[i] = lum;
       gray[i + 1] = lum;
@@ -323,16 +349,16 @@ function toFastGrayscalePng(targetImg) {
 function handleWorkerLog(msg) {
   if (!activeProgressCb || !msg) return;
   const st = String(msg.status || '').toLowerCase();
-  const p = typeof msg.progress === 'number' ? Math.round(msg.progress * 100) : 0;
+  const p = typeof msg.progress === 'number' ? Math.max(0, Math.min(100, Math.round(msg.progress * 100))) : 0;
 
   if (st.includes('loading tesseract core')) {
-    activeProgressCb({ stage: 'loading-core', current: 1, total: activeSliceCount, percent: p });
+    activeProgressCb({ stage: 'loading-core', current: 1, total: activeSliceCount, percent: p || 15 });
   } else if (st.includes('initializing tesseract')) {
-    activeProgressCb({ stage: 'init-core', current: 1, total: activeSliceCount, percent: p });
+    activeProgressCb({ stage: 'init-core', current: 1, total: activeSliceCount, percent: p || 35 });
   } else if (st.includes('loading language')) {
-    activeProgressCb({ stage: 'loading-lang', current: 1, total: activeSliceCount, percent: p });
+    activeProgressCb({ stage: 'loading-lang', current: 1, total: activeSliceCount, percent: p || 65 });
   } else if (st.includes('initializing api')) {
-    activeProgressCb({ stage: 'init-api', current: 1, total: activeSliceCount, percent: p });
+    activeProgressCb({ stage: 'init-api', current: 1, total: activeSliceCount, percent: p || 90 });
   } else if (st === 'recognizing text' && typeof msg.progress === 'number') {
     const overall = (activeSliceIndex + msg.progress) / Math.max(1, activeSliceCount);
     activeProgressCb({
@@ -344,8 +370,12 @@ function handleWorkerLog(msg) {
   }
 }
 
-async function getOrCreateWorker(offline) {
-  const fastLang = prepareFastLangPath(offline.langPath, offline.gzip);
+async function getOrCreateWorker(offline, runId, onProgress) {
+  const fastLang = await prepareFastLangPath(offline.langPath, offline.gzip, onProgress);
+  if (runId !== activeRunId) {
+    throw Object.assign(new Error('Cancelled'), { canceled: true });
+  }
+
   const key = `${offline.workerPath}|${offline.corePath}|${fastLang.langPath}|${fastLang.gzip}`;
   if (cachedWorker && cachedWorkerKey === key) {
     return cachedWorker;
@@ -384,10 +414,22 @@ async function getOrCreateWorker(offline) {
 
   let worker;
   try {
-    worker = await createWorker('eng', 1, workerOptions);
-    // Automatic layout analysis (PSM 3) skips unnecessary orientation/script detection work.
+    worker = await withTimeout(
+      createWorker('eng', 1, workerOptions),
+      INIT_TIMEOUT_MS,
+      'Starting offline text reader'
+    );
+    if (runId !== activeRunId) {
+      try {
+        await worker.terminate();
+      } catch {
+        // Ignore cleanup error
+      }
+      throw Object.assign(new Error('Cancelled'), { canceled: true });
+    }
     await worker.setParameters({ tessedit_pageseg_mode: '3' });
   } catch (err) {
+    if (err && err.canceled) throw err;
     const detail = lastWorkerError || (err && err.message ? err.message : '');
     throw new Error(
       detail
@@ -414,10 +456,16 @@ async function terminateOcrWorker() {
   }
 }
 
+async function cancelOcrJob() {
+  activeRunId += 1;
+  activeProgressCb = null;
+  await terminateOcrWorker();
+}
+
 /**
  * Extracts English text offline from a PNG file using Tesseract.js.
- * Reuses a warm worker and caches the unpacked English dictionary locally
- * so repeated runs start fast with zero internet downloads.
+ * Reuses a warm worker, caches the unpacked English dictionary once locally,
+ * supports instant cancellation, and times out cleanly if stalled.
  */
 async function extractTextFromPng(pngPath, onProgress) {
   if (!pngPath || !fileExists(pngPath)) {
@@ -434,7 +482,6 @@ async function extractTextFromPng(pngPath, onProgress) {
     throw new Error('The screenshot is too small to read text from.');
   }
 
-  // Gently downscale ultra-wide 4K+ screenshots to keep OCR snappy without hurting readability.
   if (width > MAX_OCR_WIDTH) {
     const ratio = MAX_OCR_WIDTH / width;
     img = img.resize({
@@ -455,21 +502,26 @@ async function extractTextFromPng(pngPath, onProgress) {
     }
   }
 
+  activeRunId += 1;
+  const runId = activeRunId;
   activeProgressCb = onProgress || null;
   activeSliceIndex = 0;
   activeSliceCount = slices.length;
 
   if (onProgress) {
-    onProgress({ stage: 'loading', current: 1, total: slices.length, percent: 0 });
+    onProgress({ stage: 'loading', current: 1, total: slices.length, percent: 5 });
   }
 
   const offline = resolveOfflineTesseract();
-  const worker = await getOrCreateWorker(offline);
+  const worker = await getOrCreateWorker(offline, runId, onProgress);
 
   try {
     const parts = [];
 
     for (let i = 0; i < slices.length; i++) {
+      if (runId !== activeRunId) {
+        throw Object.assign(new Error('Cancelled'), { canceled: true });
+      }
       activeSliceIndex = i;
       const slice = slices[i];
       if (onProgress) {
@@ -488,7 +540,15 @@ async function extractTextFromPng(pngPath, onProgress) {
         continue;
       }
 
-      const result = await worker.recognize(pngBuffer);
+      const result = await withTimeout(
+        worker.recognize(pngBuffer),
+        SLICE_TIMEOUT_MS,
+        `Reading text (part ${i + 1} of ${slices.length})`
+      );
+      if (runId !== activeRunId) {
+        throw Object.assign(new Error('Cancelled'), { canceled: true });
+      }
+
       const rawText =
         result && result.data && typeof result.data.text === 'string' ? result.data.text : '';
       if (rawText.trim().length > 0) {
@@ -502,6 +562,9 @@ async function extractTextFromPng(pngPath, onProgress) {
 
     return parts.join('\n');
   } catch (err) {
+    if (err && err.canceled) {
+      throw err;
+    }
     await terminateOcrWorker();
     const detail = lastWorkerError || (err && err.message ? err.message : '');
     throw new Error(
@@ -510,12 +573,15 @@ async function extractTextFromPng(pngPath, onProgress) {
         : 'Could not read text from this screenshot.'
     );
   } finally {
-    activeProgressCb = null;
+    if (runId === activeRunId) {
+      activeProgressCb = null;
+    }
   }
 }
 
 module.exports = {
   extractTextFromPng,
+  cancelOcrJob,
   terminateOcrWorker,
   planVerticalSlices,
   resolveOfflineTesseract,

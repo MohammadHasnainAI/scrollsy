@@ -17,11 +17,11 @@ const path = require('path');
 const fs = require('fs');
 const { pathToFileURL } = require('url');
 const { ScrollStitcher } = require('./stitcher');
-const { extractTextFromPng, terminateOcrWorker } = require('./ocr');
+const { extractTextFromPng, cancelOcrJob, terminateOcrWorker } = require('./ocr');
 
 const IS_MAC = process.platform === 'darwin';
 const DEFAULT_SHORTCUT = 'CommandOrControl+Shift+C';
-const MAX_STITCH_HEIGHT = 20000;
+const MAX_STITCH_HEIGHT = 5000;
 const MAX_CLIPBOARD_HEIGHT = 15000;
 
 // Ensure only one copy of Scrollsy can run.
@@ -35,7 +35,7 @@ if (!gotSingleLock) {
   let shortcutPaused = false;
   let isStartingCapture = false;
   let shortcutRegistered = true;
-  let isExtractingText = false;
+  let ocrJobCounter = 0;
   let isFinishingScroll = false;
 
   let overlayWindows = [];
@@ -253,14 +253,14 @@ if (!gotSingleLock) {
 
   function createMainWindow() {
     const primary = screen.getPrimaryDisplay().workAreaSize;
-    const width = Math.min(860, Math.max(540, Math.round(primary.width * 0.64)));
-    const height = Math.min(720, Math.max(520, Math.round(primary.height * 0.8)));
+    const width = Math.min(960, Math.max(540, primary.width - 48));
+    const height = Math.min(740, Math.max(500, primary.height - 48));
 
     mainWindow = new BrowserWindow({
       width,
       height,
-      minWidth: 460,
-      minHeight: 460,
+      minWidth: 520,
+      minHeight: 480,
       show: false,
       title: 'Scrollsy',
       backgroundColor: '#F7F7F5',
@@ -575,6 +575,10 @@ if (!gotSingleLock) {
   }
 
   function showPreviewFromPngBuffer(pngBuffer, width, height, mode, meta) {
+    // Cancel any running OCR from an earlier screenshot so the new screenshot starts fresh.
+    ocrJobCounter += 1;
+    cancelOcrJob();
+
     const oldPath = lastCapture.pngPath;
     const tempPath = path.join(app.getPath('temp'), `scrollsy-preview-${Date.now()}.png`);
 
@@ -606,6 +610,8 @@ if (!gotSingleLock) {
           mode,
           framesCount: extra.framesCount || 1,
           hadNoOverlap: Boolean(extra.hadNoOverlap),
+          reachedLimit: Boolean(extra.reachedLimit),
+          maxHeight: extra.maxHeight || MAX_STITCH_HEIGHT,
         });
       }
     };
@@ -811,6 +817,20 @@ if (!gotSingleLock) {
             if (scrollFrameWindow && !scrollFrameWindow.isDestroyed()) {
               scrollFrameWindow.webContents.send('scroll:status', res);
             }
+
+            // Fixed scrolling limit reached: stop automatically after briefly showing the notice.
+            if (res && res.status === 'limit') {
+              if (scrollState.timer) {
+                clearTimeout(scrollState.timer);
+                scrollState.timer = null;
+              }
+              setTimeout(() => {
+                if (scrollState.active && scrollState.sessionId === sessionId) {
+                  finishScrollingCapture(true);
+                }
+              }, 700);
+              return;
+            }
           }
         } catch {
           // Skip transient frame capture failure
@@ -829,7 +849,7 @@ if (!gotSingleLock) {
     scrollState.timer = setTimeout(tick, 40);
   }
 
-  async function finishScrollingCapture() {
+  async function finishScrollingCapture(skipFinalFrame) {
     if (!scrollState.active || isFinishingScroll) return;
     isFinishingScroll = true;
     const stitcher = scrollState.stitcher;
@@ -858,16 +878,18 @@ if (!gotSingleLock) {
     }
 
     try {
-      // Wait 500ms after Done so the final scroll position settles cleanly before capturing.
-      await wait(500);
-      if (targetDisplay && targetRect && stitcher) {
-        const finalDisplay = await captureSingleDisplayImage(targetDisplay);
-        if (finalDisplay && !finalDisplay.isEmpty()) {
-          const cropped = cropNativeImageToRect(finalDisplay, targetDisplay, targetRect);
-          const sz = cropped.getSize();
-          const bitmap = cropped.toBitmap();
-          if (sz.width >= 20 && sz.height >= 20 && bitmap.length >= sz.width * sz.height * 4) {
-            stitcher.addFrame(bitmap, sz.width, sz.height);
+      if (!skipFinalFrame) {
+        // Wait 500ms after Done so the final scroll position settles cleanly before capturing.
+        await wait(500);
+        if (targetDisplay && targetRect && stitcher && !stitcher.reachedLimit) {
+          const finalDisplay = await captureSingleDisplayImage(targetDisplay);
+          if (finalDisplay && !finalDisplay.isEmpty()) {
+            const cropped = cropNativeImageToRect(finalDisplay, targetDisplay, targetRect);
+            const sz = cropped.getSize();
+            const bitmap = cropped.toBitmap();
+            if (sz.width >= 20 && sz.height >= 20 && bitmap.length >= sz.width * sz.height * 4) {
+              stitcher.addFrame(bitmap, sz.width, sz.height);
+            }
           }
         }
       }
@@ -906,6 +928,8 @@ if (!gotSingleLock) {
       showPreviewFromPngBuffer(pngBuffer, result.width, result.height, 'scrolling', {
         framesCount: result.framesCount,
         hadNoOverlap: result.hadNoOverlap,
+        reachedLimit: result.reachedLimit,
+        maxHeight: result.maxHeight || MAX_STITCH_HEIGHT,
       });
     } catch {
       showMainWindow('home');
@@ -1064,29 +1088,42 @@ if (!gotSingleLock) {
   });
 
   ipcMain.handle('preview:extract-text', async () => {
-    if (isExtractingText) {
-      return { ok: false, error: 'Already reading text.' };
-    }
     if (!lastCapture.pngPath || !fs.existsSync(lastCapture.pngPath)) {
       return { ok: false, error: 'No screenshot found to read.' };
     }
 
-    isExtractingText = true;
+    // Cancel any earlier OCR job cleanly instead of blocking with "Already reading text."
+    ocrJobCounter += 1;
+    const jobId = ocrJobCounter;
+    await cancelOcrJob();
+    if (jobId !== ocrJobCounter) {
+      return { ok: false, canceled: true };
+    }
+
     try {
       const text = await extractTextFromPng(lastCapture.pngPath, (progress) => {
-        if (mainWindow && !mainWindow.isDestroyed()) {
+        if (jobId === ocrJobCounter && mainWindow && !mainWindow.isDestroyed()) {
           mainWindow.webContents.send('ocr:progress', progress);
         }
       });
+      if (jobId !== ocrJobCounter) {
+        return { ok: false, canceled: true };
+      }
       return { ok: true, text };
     } catch (err) {
+      if ((err && err.canceled) || jobId !== ocrJobCounter) {
+        return { ok: false, canceled: true };
+      }
       return {
         ok: false,
         error: err && err.message ? err.message : 'Could not read text from this image.',
       };
-    } finally {
-      isExtractingText = false;
     }
+  });
+
+  ipcMain.on('preview:cancel-ocr', () => {
+    ocrJobCounter += 1;
+    cancelOcrJob();
   });
 
   ipcMain.handle('preview:copy-text', (_event, text) => {
