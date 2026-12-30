@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Scrolling Controls</title>
+    <style>
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+
+      html,
+      body {
+        width: 100%;
+        height: 100%;
+        background: transparent;
+        overflow: hidden;
+        user-select: none;
+        font-family: "Segoe UI", -apple-system, sans-serif;
+      }
+
+      .bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        height: 70px;
+        margin: 6px;
+        padding: 8px 12px;
+        background: #1f2937;
+        color: #f9fafb;
+        border-radius: 16px;
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        box-shadow: 0 12px 26px rgba(17, 24, 39, 0.4);
+        -webkit-app-region: drag;
+      }
+
+      .info {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        min-width: 0;
+        flex: 1;
+      }
+
+      .title {
+        font-size: 14px;
+        font-weight: 800;
+        color: #ffffff;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .sub {
+        font-size: 12px;
+        font-weight: 600;
+        color: #d1d5db;
+        white-space: nowrap;
+      }
+
+      .bar.warn {
+        background: #374151;
+        border-color: #ffffff;
+      }
+
+      .bar.warn .sub {
+        color: #f3f4f6;
+      }
+
+      .buttons {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        -webkit-app-region: no-drag;
+        position: relative;
+        z-index: 10;
+        flex-shrink: 0;
+      }
+
+      button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        height: 48px;
+        padding: 0 16px;
+        border-radius: 12px;
+        border: none;
+        font-family: "Segoe UI", -apple-system, sans-serif;
+        font-size: 15px;
+        font-weight: 800;
+        cursor: pointer;
+        white-space: nowrap;
+        -webkit-app-region: no-drag;
+        transition: transform 100ms ease, background-color 120ms ease;
+      }
+
+      button svg {
+        pointer-events: none;
+      }
+
+      button:active {
+        transform: scale(0.96);
+      }
+
+      #btnDone {
+        background: #166534;
+        color: #ffffff;
+      }
+
+      #btnDone:hover {
+        background: #14532d;
+      }
+
+      #btnCancel {
+        background: #4b5563;
+        color: #f9fafb;
+        padding: 0 14px;
+      }
+
+      #btnCancel:hover {
+        background: #111827;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="bar" class="bar">
+      <div class="info">
+        <div id="statusTitle" class="title">Scroll slowly down</div>
+        <div id="statusSub" class="sub">1 part captured</div>
+      </div>
+
+      <div class="buttons">
+        <button id="btnDone" type="button">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="20 6 9 17 4 12" />
+          </svg>
+          <span>Done</span>
+        </button>
+
+        <button id="btnCancel" type="button">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18" />
+            <line x1="6" y1="6" x2="18" y2="18" />
+          </svg>
+          <span>Cancel</span>
+        </button>
+      </div>
+    </div>
+
+    <script src="scroll-controls.js"></script>
+  </body>
+</html>

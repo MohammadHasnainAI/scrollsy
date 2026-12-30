@@ -1,0 +1,31 @@
+Scrollsy — Third-Party Licenses
+================================
+
+Scrollsy uses the following open-source libraries to run offline on your computer:
+
+1. Electron
+   License: MIT License
+   Copyright (c) Electron contributors
+   https://github.com/electron/electron/blob/main/LICENSE
+
+2. electron-builder (build-time packaging tool)
+   License: MIT License
+   Copyright (c) Vladimir Krivosheev
+   https://github.com/electron-userland/electron-builder/blob/master/LICENSE
+
+3. Tesseract.js (offline text recognition engine)
+   License: Apache License 2.0
+   Copyright (c) Jerome Wu and contributors
+   https://github.com/naptha/tesseract.js/blob/master/LICENSE.md
+
+4. tesseract.js-core (WebAssembly build of Tesseract OCR)
+   License: Apache License 2.0
+   https://github.com/naptha/tesseract.js-core
+
+5. @tesseract.js-data/eng (offline English trained language data)
+   License: Apache License 2.0
+   Data origin: Tesseract OCR tessdata (Apache License 2.0)
+   https://github.com/naptha/tessdata
+
+Each third-party component remains licensed under its own terms above.
+Scrollsy includes no paid services, no remote OCR APIs, and no tracking SDKs.

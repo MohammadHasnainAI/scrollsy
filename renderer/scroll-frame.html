@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Scroll Border</title>
+    <style>
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+
+      html,
+      body {
+        width: 100vw;
+        height: 100vh;
+        overflow: hidden;
+        background: transparent;
+        pointer-events: none;
+      }
+
+      /* Drawn strictly 4px OUTSIDE the capture rectangle so it never appears inside the picture */
+      #frameBorder {
+        position: fixed;
+        display: none;
+        border: 3px solid #166534;
+        border-radius: 6px;
+        box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.9);
+        background: transparent;
+        transition: border-color 150ms ease;
+      }
+
+      #frameBorder.warn {
+        border-color: #374151;
+        border-style: dashed;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="frameBorder"></div>
+    <script>
+      (function () {
+        const border = document.getElementById('frameBorder');
+        window.scrollsy.onScrollFrameInit((payload) => {
+          if (!payload || !payload.rect) return;
+          const r = payload.rect;
+          const pad = 5; // strictly outside captured pixels even at 125%/150% scaling
+          border.style.display = 'block';
+          border.style.left = `${Math.round(r.x - pad)}px`;
+          border.style.top = `${Math.round(r.y - pad)}px`;
+          border.style.width = `${Math.round(r.width + pad * 2)}px`;
+          border.style.height = `${Math.round(r.height + pad * 2)}px`;
+        });
+        window.scrollsy.onScrollStatus((status) => {
+          border.classList.toggle('warn', Boolean(status && status.status === 'warn_fast'));
+        });
+      })();
+    </script>
+  </body>
+</html>
