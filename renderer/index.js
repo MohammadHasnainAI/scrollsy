@@ -6,7 +6,6 @@
     preview: document.getElementById('view-preview'),
     settings: document.getElementById('view-settings'),
     help: document.getElementById('view-help'),
-    'mac-permission': document.getElementById('view-mac-permission'),
   };
 
   const navBtns = {
@@ -17,10 +16,7 @@
 
   const homeShortcut = document.getElementById('homeShortcut');
   const helpShortcutText = document.getElementById('helpShortcutText');
-  const trayHint = document.getElementById('trayHint');
-  const macBanner = document.getElementById('macBanner');
-  const macSettingsRow = document.getElementById('macSettingsRow');
-  const macPermStatus = document.getElementById('macPermStatus');
+  const maxHeightValue = document.getElementById('maxHeightValue');
 
   const previewBody = document.getElementById('previewBody');
   const previewStage = document.getElementById('previewStage');
@@ -48,7 +44,6 @@
   const toggleAutoStart = document.getElementById('toggleAutoStart');
 
   let state = {
-    isMac: false,
     shortcutLabel: 'Ctrl + Shift + C',
     recording: false,
     fitMode: true,
@@ -58,7 +53,7 @@
 
   function showView(name) {
     stopRecording();
-    const target = name === 'mac-permission' && !state.isMac ? 'home' : name;
+    const target = views[name] ? name : 'home';
     Object.keys(views).forEach((key) => {
       views[key].classList.toggle('active', key === target);
     });
@@ -89,7 +84,7 @@
     previewBody.classList.remove('ocr-open');
     ocrPanel.setAttribute('aria-busy', 'false');
     ocrTextBox.value = '';
-    setOcrStatus('Read offline on your computer', 'idle');
+    setOcrStatus('Read offline on your PC', 'idle');
     setOcrProgressBar(0, false);
     btnCopyText.disabled = true;
     btnCopyText.textContent = 'Copy All';
@@ -102,15 +97,7 @@
     state.shortcutLabel = label;
     homeShortcut.textContent = label;
     shortcutBox.textContent = label;
-    helpShortcutText.textContent = `Press ${label} anywhere on your computer.`;
-  }
-
-  function updateMacStatusUI(status) {
-    const granted = status === 'granted';
-    macBanner.hidden = !state.isMac || granted;
-    macPermStatus.textContent = granted ? 'Permission allowed!' : 'Permission needed';
-    macPermStatus.classList.toggle('granted', granted);
-    macPermStatus.classList.toggle('needed', !granted);
+    helpShortcutText.textContent = `Press ${label} anywhere on Windows.`;
   }
 
   function stopRecording() {
@@ -157,13 +144,11 @@
   document.getElementById('btnCapture').addEventListener('click', () => window.scrollsy.startCapture());
   document.getElementById('btnOpenHelp').addEventListener('click', () => showView('help'));
   document.getElementById('btnOpenSettings').addEventListener('click', () => showView('settings'));
-  document.getElementById('macBannerBtn').addEventListener('click', () => showView('mac-permission'));
 
-  // Help / Settings back buttons
+  // Help / Settings buttons
   document.getElementById('btnBackFromSettings').addEventListener('click', () => showView('home'));
   document.getElementById('btnBackFromHelp').addEventListener('click', () => showView('home'));
   document.getElementById('btnTryNow').addEventListener('click', () => window.scrollsy.startCapture());
-  document.getElementById('btnOpenMacGuide').addEventListener('click', () => showView('mac-permission'));
 
   // Preview actions
   btnToggleZoom.addEventListener('click', () => {
@@ -203,7 +188,7 @@
     }
   });
 
-  // Extract Text (offline Tesseract.js)
+  // Extract Text (offline Tesseract.js via local loopback memory server)
   btnExtractText.addEventListener('click', async () => {
     if (state.readingOcr) return;
     const reqId = state.ocrRequestId + 1;
@@ -256,7 +241,7 @@
         setOcrStatus('No text found in this screenshot.', 'idle');
         btnCopyText.disabled = true;
       } else {
-        setOcrStatus('Done — read offline on your computer', 'idle');
+        setOcrStatus('Done — read offline on your PC', 'idle');
         btnCopyText.disabled = false;
       }
     } else {
@@ -270,11 +255,7 @@
   btnCopyText.addEventListener('click', async () => {
     try {
       const res = await window.scrollsy.copyText(ocrTextBox.value);
-      if (res && res.ok) {
-        btnCopyText.textContent = 'Copied!';
-      } else {
-        btnCopyText.textContent = 'Copy failed';
-      }
+      btnCopyText.textContent = res && res.ok ? 'Copied!' : 'Copy failed';
     } catch {
       btnCopyText.textContent = 'Copy failed';
     }
@@ -330,9 +311,7 @@
     const acc = eventToAccelerator(e);
     if (!acc) return;
     if (acc === 'NO_MOD') {
-      shortcutMsg.textContent = state.isMac
-        ? 'Hold Cmd, Shift, or Option with a key.'
-        : 'Hold Ctrl, Shift, or Alt with a key.';
+      shortcutMsg.textContent = 'Hold Ctrl, Shift, or Alt with a key.';
       shortcutMsg.className = 'msg-line err';
       return;
     }
@@ -363,41 +342,20 @@
     await window.scrollsy.saveSettings({ startAtLogin: toggleAutoStart.checked });
   });
 
-  // Mac permission controls
-  document.getElementById('btnOpenMacSys').addEventListener('click', () => {
-    window.scrollsy.openMacScreenSettings();
-  });
-
-  document.getElementById('btnCheckMacPerm').addEventListener('click', async () => {
-    const status = await window.scrollsy.checkMacPermission();
-    updateMacStatusUI(status);
-    if (status === 'granted') {
-      setTimeout(() => showView('home'), 600);
-    }
-  });
-
-  document.getElementById('btnRelaunchMac').addEventListener('click', () => {
-    window.scrollsy.relaunchApp();
-  });
-
   // Main process events
   window.scrollsy.onPreviewReady((payload) => {
     previewImg.src = payload.dataUrl;
-    const modeLabel = payload.mode === 'scrolling' ? 'Scrolling' : 'Normal';
-    const partsLabel =
-      payload.mode === 'scrolling' && payload.framesCount > 1
-        ? ` · ${payload.framesCount} parts`
-        : '';
-    previewSize.textContent = `${modeLabel} · ${payload.width} × ${payload.height} px${partsLabel}`;
+    const parts = payload.framesCount || 1;
+    const partsLabel = parts > 1 ? ` · ${parts} parts` : '';
+    previewSize.textContent = `${payload.width} × ${payload.height} px${partsLabel}`;
     const maxH = payload.maxHeight || 5000;
-    const isScroll = payload.mode === 'scrolling';
-    if (isScroll && payload.reachedLimit) {
+    if (payload.reachedLimit) {
       previewWarnBanner.hidden = false;
       previewWarnBanner.textContent = `Reached maximum scroll length (${maxH} px). Scrolling stopped automatically.`;
-    } else if (isScroll && payload.hadNoOverlap) {
+    } else if (payload.hadNoOverlap) {
       previewWarnBanner.hidden = false;
       previewWarnBanner.textContent =
-        (payload.framesCount || 1) <= 1
+        parts <= 1
           ? 'Scroll slower! No overlap was found between scrolls, so only one screen was saved.'
           : 'Scroll slower! Some parts moved too fast and could not be joined.';
     } else {
@@ -430,7 +388,7 @@
       setOcrStatus(`Preparing to read text (${pctText})`, 'loading');
     } else if (progress.stage === 'done') {
       setOcrProgressBar(100, true);
-      setOcrStatus('Done — read offline on your computer', 'idle');
+      setOcrStatus('Done — read offline on your PC', 'idle');
     } else if (progress.total && progress.total > 1) {
       setOcrStatus(
         `Reading part ${progress.current} of ${progress.total} (${pctText})`,
@@ -453,13 +411,10 @@
 
   // Initial load
   window.scrollsy.getAppState().then((info) => {
-    state.isMac = Boolean(info.isMac);
     toggleAutoStart.checked = Boolean(info.startAtLogin);
     updateShortcutUI(info.shortcutLabel);
-    macSettingsRow.hidden = !state.isMac;
-    trayHint.textContent = state.isMac
-      ? 'Closing this window keeps Scrollsy ready in the top menu bar.'
-      : 'Closing this window keeps Scrollsy ready in the bottom tray.';
-    updateMacStatusUI(info.macPermission);
+    if (maxHeightValue && info.maxHeight) {
+      maxHeightValue.textContent = `${Number(info.maxHeight).toLocaleString('en-US')} px`;
+    }
   });
 })();

@@ -17,65 +17,94 @@
               <path d="M12 10.5v6.5m0 0-3-3m3 3 3-3" stroke="#14532D" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" />
             </svg>
           </div>
-          <span>Scrollsy</span>
+          <div class="brand-text">
+            <span class="brand-name">Scrollsy</span>
+            <span class="brand-tag">Windows</span>
+          </div>
         </div>
 
         <nav class="top-actions" aria-label="Navigation">
-          <button id="navHome" class="icon-btn active" type="button">Home</button>
-          <button id="navHelp" class="icon-btn" type="button">Help</button>
-          <button id="navSettings" class="icon-btn" type="button">Settings</button>
+          <button id="navHome" class="nav-btn active" type="button">Home</button>
+          <button id="navHelp" class="nav-btn" type="button">Help</button>
+          <button id="navSettings" class="nav-btn" type="button">Settings</button>
         </nav>
       </header>
 
       <!-- HOME VIEW -->
       <section id="view-home" class="view active">
         <div class="home-card">
-          <div id="macBanner" class="mac-warning" hidden>
-            <span>Mac needs Screen Recording permission first</span>
-            <button id="macBannerBtn" type="button">Allow Now</button>
-          </div>
+          <div class="home-grid">
+            <div class="home-main">
+              <span class="swiss-kicker">100% Offline · Scrolling Capture</span>
+              <h1 class="home-heading">Scroll once.<br />Save everything.</h1>
+              <p class="home-lead">
+                Select any scrollable window, scroll down smoothly up to 5,000 px, and read English text straight from the stitched image.
+              </p>
 
-          <div class="home-center">
-            <span class="swiss-kicker">Offline Screen Capture</span>
-            <h1 class="home-heading">Capture, Scroll,<br />and Read Text.</h1>
+              <div class="home-cta-stack">
+                <button id="btnCapture" class="hero-btn" type="button">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="4" y="2" width="16" height="20" rx="1" />
+                    <path d="M12 6v12" />
+                    <path d="m8 14 4 4 4-4" />
+                  </svg>
+                  <span>Start Scrolling Capture</span>
+                </button>
 
-            <div class="home-cta-row">
-              <button id="btnCapture" class="hero-btn" type="button">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" />
-                  <circle cx="12" cy="13" r="3" />
-                </svg>
-                <span>Take Screenshot</span>
-              </button>
-
-              <div class="shortcut-hint">
-                <span>or press</span>
-                <span id="homeShortcut" class="kbd">Ctrl + Shift + C</span>
+                <div class="shortcut-hint">
+                  <span>Global shortcut</span>
+                  <span id="homeShortcut" class="kbd">Ctrl + Shift + C</span>
+                </div>
               </div>
             </div>
+
+            <aside class="home-index" aria-label="How Scrollsy works">
+              <div class="index-header">Quick Flow</div>
+              <div class="index-item">
+                <span class="index-num">01</span>
+                <div>
+                  <div class="index-title">Drag an area</div>
+                  <div class="index-desc">Frame the page or list you want to capture, then click Start Scrolling.</div>
+                </div>
+              </div>
+              <div class="index-item">
+                <span class="index-num">02</span>
+                <div>
+                  <div class="index-title">Scroll slowly down</div>
+                  <div class="index-desc">Wheel scrolls pass right through the box. Stops automatically at 5,000 px.</div>
+                </div>
+              </div>
+              <div class="index-item">
+                <span class="index-num">03</span>
+                <div>
+                  <div class="index-title">Copy, save, or read</div>
+                  <div class="index-desc">Click Done to copy the image, save as PNG, or extract English text offline.</div>
+                </div>
+              </div>
+            </aside>
           </div>
 
-          <div>
+          <div class="home-bottom">
             <div class="home-footer-grid">
               <button id="btnOpenHelp" class="big-tile" type="button">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <circle cx="12" cy="12" r="10" />
                   <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
                   <path d="M12 17h.01" />
                 </svg>
-                <span>3-Step Help</span>
+                <span>3-Step Guide</span>
               </button>
               <button id="btnOpenSettings" class="big-tile" type="button">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <circle cx="12" cy="12" r="3" />
                   <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
                 </svg>
                 <span>Settings</span>
               </button>
             </div>
-            <div class="home-notes" style="margin-top: 14px;">
-              <p id="trayHint" class="tray-note">Closing this window keeps Scrollsy ready in the tray.</p>
-              <p class="tray-note">Screenshots stay on your computer. Only capture content you are allowed to.</p>
+            <div class="home-notes">
+              <p class="tray-note">Closing this window keeps Scrollsy ready in the system tray.</p>
+              <p class="tray-note">All screenshots stay on your PC. Only capture content you are allowed to.</p>
             </div>
           </div>
         </div>
@@ -84,7 +113,10 @@
       <!-- PREVIEW VIEW -->
       <section id="view-preview" class="view">
         <div class="preview-meta">
-          <span id="previewSize">Screenshot Preview</span>
+          <div class="preview-meta-left">
+            <span class="meta-label">Capture</span>
+            <span id="previewSize" class="meta-value">Scrolling Preview</span>
+          </div>
           <button id="btnToggleZoom" class="icon-btn" type="button">Full Size</button>
         </div>
 
@@ -94,15 +126,14 @@
 
         <div id="previewBody" class="preview-body">
           <div id="previewStage" class="preview-stage fit-mode">
-            <img id="previewImg" alt="Captured screenshot preview" />
+            <img id="previewImg" alt="Captured scrolling screenshot preview" />
           </div>
 
-          <!-- Extracted Text Panel (offline Tesseract.js) -->
           <div id="ocrPanel" class="ocr-panel" hidden>
             <div class="ocr-header">
-              <div style="min-width: 0; flex: 1;">
+              <div class="ocr-head-text">
                 <div class="ocr-title">Extracted Text</div>
-                <div id="ocrStatus" class="ocr-status">Read offline on your computer</div>
+                <div id="ocrStatus" class="ocr-status">Read offline on your PC</div>
               </div>
               <div class="ocr-actions">
                 <button id="btnCopyText" class="icon-btn" type="button" disabled>Copy All</button>
@@ -154,7 +185,7 @@
               <polyline points="1 4 1 10 7 10" />
               <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10" />
             </svg>
-            <span>Retake</span>
+            <span>New Capture</span>
           </button>
         </div>
       </section>
@@ -167,7 +198,7 @@
           <div class="setting-row">
             <div>
               <div class="setting-label">Capture Shortcut</div>
-              <div class="setting-sub">Press these keys anywhere to start</div>
+              <div class="setting-sub">Press these keys anywhere on Windows to start</div>
             </div>
             <div class="shortcut-controls">
               <div id="shortcutBox" class="shortcut-box">Ctrl + Shift + C</div>
@@ -180,26 +211,26 @@
 
           <div class="setting-row">
             <div>
-              <div class="setting-label">Start with computer</div>
-              <div class="setting-sub">Runs quietly in the tray automatically</div>
+              <div class="setting-label">Start with Windows</div>
+              <div class="setting-sub">Runs quietly in the system tray when you sign in</div>
             </div>
-            <label class="switch" aria-label="Start with computer">
+            <label class="switch" aria-label="Start with Windows">
               <input id="toggleAutoStart" type="checkbox" checked />
               <span class="slider"></span>
             </label>
           </div>
 
-          <div id="macSettingsRow" class="setting-row" hidden>
+          <div class="setting-row">
             <div>
-              <div class="setting-label">Mac Screen Recording</div>
-              <div class="setting-sub">Needed to take pictures on Mac</div>
+              <div class="setting-label">Maximum Scroll Length</div>
+              <div class="setting-sub">Stops automatically once the stitched image hits this height</div>
             </div>
-            <button id="btnOpenMacGuide" class="icon-btn" type="button">Setup Guide</button>
+            <div id="maxHeightValue" class="setting-value">5,000 px</div>
           </div>
 
           <div class="privacy-note">
-            <strong>Privacy:</strong> Screenshots and extracted text stay on your computer.
-            Scrollsy works offline and does not collect, track, or upload anything.
+            <strong>Privacy:</strong> Screenshots and extracted text stay strictly on your PC.
+            Scrollsy runs offline with zero tracking, zero accounts, and zero uploads.
             Only capture content you are allowed to.
           </div>
 
@@ -216,7 +247,7 @@
 
           <div class="steps-grid">
             <div class="step-card">
-              <div class="step-num">1</div>
+              <div class="step-num">01</div>
               <div class="step-icon" aria-hidden="true">
                 <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                   <rect x="2" y="4" width="20" height="16" rx="1" />
@@ -224,23 +255,24 @@
                 </svg>
               </div>
               <div class="step-title">Press Keys</div>
-              <div id="helpShortcutText" class="step-desc">Press Ctrl + Shift + C anywhere on your computer.</div>
+              <div id="helpShortcutText" class="step-desc">Press Ctrl + Shift + C anywhere on Windows.</div>
             </div>
 
             <div class="step-card">
-              <div class="step-num">2</div>
+              <div class="step-num">02</div>
               <div class="step-icon" aria-hidden="true">
                 <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M6 2v14a2 2 0 0 0 2 2h14" />
-                  <path d="M18 22V8a2 2 0 0 0-2-2H2" />
+                  <rect x="4" y="2" width="16" height="20" rx="1" />
+                  <path d="M12 6v12" />
+                  <path d="m8 14 4 4 4-4" />
                 </svg>
               </div>
-              <div class="step-title">Drag &amp; Pick</div>
-              <div class="step-desc">Drag a box. Choose Normal or Scrolling. Scroll slowly inside the box, then click Done.</div>
+              <div class="step-title">Drag &amp; Scroll</div>
+              <div class="step-desc">Drag over the area, click Start Scrolling, scroll slowly down (up to 5,000 px), then click Done.</div>
             </div>
 
             <div class="step-card">
-              <div class="step-num">3</div>
+              <div class="step-num">03</div>
               <div class="step-icon" aria-hidden="true">
                 <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M21 15v4H3v-4" />
@@ -249,47 +281,18 @@
                 </svg>
               </div>
               <div class="step-title">Copy, Save, or Read</div>
-              <div class="step-desc">Click Copy, Save PNG, or Extract Text to read English words offline.</div>
+              <div class="step-desc">Click Copy, Save PNG, or Extract Text to read English words offline inside Scrollsy.</div>
             </div>
           </div>
 
           <div class="privacy-note">
-            Screenshots and extracted text stay on your computer. Only capture content you are allowed to.
+            <strong>Tip:</strong> For clean stitches on fast browsers, pause slightly between mouse-wheel turns.
+            Screenshots and extracted text never leave your PC.
           </div>
 
           <div class="btn-row">
-            <button id="btnTryNow" class="action-btn primary" type="button">Take Screenshot</button>
+            <button id="btnTryNow" class="action-btn primary" type="button">Start Scrolling Capture</button>
             <button id="btnBackFromHelp" class="action-btn secondary" type="button">Back</button>
-          </div>
-        </div>
-      </section>
-
-      <!-- MAC PERMISSION GUIDE VIEW -->
-      <section id="view-mac-permission" class="view">
-        <div class="panel">
-          <h1 class="panel-title">Allow Screen Recording on Mac</h1>
-
-          <div id="macPermStatus" class="mac-status needed">Permission needed</div>
-
-          <div class="mac-steps">
-            <div class="mac-step">
-              <span class="step-num">1</span>
-              <span>Click <strong>Open Mac Settings</strong> below.</span>
-            </div>
-            <div class="mac-step">
-              <span class="step-num">2</span>
-              <span>Find <strong>Scrollsy</strong> and turn the switch <strong>ON</strong>.</span>
-            </div>
-            <div class="mac-step">
-              <span class="step-num">3</span>
-              <span>Click <strong>Restart Scrollsy</strong>.</span>
-            </div>
-          </div>
-
-          <div class="btn-row">
-            <button id="btnOpenMacSys" class="action-btn primary" type="button">Open Mac Settings</button>
-            <button id="btnCheckMacPerm" class="action-btn secondary" type="button">Check Again</button>
-            <button id="btnRelaunchMac" class="action-btn success" type="button">Restart Scrollsy</button>
           </div>
         </div>
       </section>

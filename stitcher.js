@@ -250,7 +250,7 @@
     const usableH = bottom - top;
     if (usableH < 36) return null;
 
-    const minOverlap = Math.max(16, Math.floor(usableH * 0.20));
+    const minOverlap = Math.max(16, Math.floor(usableH * 0.12));
     const minShift = 4;
     const maxShift = usableH - minOverlap;
     if (maxShift < minShift) return null;
@@ -334,14 +334,27 @@
       const dy = toVerify[i];
       const overlap = usableH - dy;
 
-      const anchorErrs = [];
+      let anchorErrs = [];
       for (let a = 0; a < anchors.length; a++) {
         const offset = anchors[a];
         if (offset >= overlap) break;
         anchorErrs.push(rowDiff(bufA, top + dy + offset, bufB, top + offset, width, cols));
       }
 
-      if (anchorErrs.length < 3 && regionTexture(bufB, top, top + overlap, width, cols) < 1.6) {
+      // On small overlaps (12%-25%), sample dedicated anchors strictly inside the overlap band
+      // so unrelated text lines with matching vertical spacing never spoof a stitch.
+      if (anchorErrs.length < 4 && overlap >= 20) {
+        const localAnchors = selectAnchorOffsets(bufB, top, top + overlap, width, cols, 12);
+        if (localAnchors.length > anchorErrs.length) {
+          anchorErrs = [];
+          for (let a = 0; a < localAnchors.length; a++) {
+            const offset = localAnchors[a];
+            anchorErrs.push(rowDiff(bufA, top + dy + offset, bufB, top + offset, width, cols));
+          }
+        }
+      }
+
+      if (anchorErrs.length < 3 && regionTexture(bufB, top, top + overlap, width, cols) < 1.8) {
         continue;
       }
 
@@ -368,7 +381,7 @@
         const d = rowDiff(bufA, top + dy + offset, bufB, top + offset, width, cols);
         errors[k] = d;
         errSum += d;
-        if (d <= 10.0) goodRows += 1;
+        if (d <= 8.5) goodRows += 1;
       }
 
       const meanErr = errSum / checks;
@@ -380,13 +393,20 @@
       const trimMean = trimSum / trimCount;
       const p85 = errors[Math.min(checks - 1, Math.floor(checks * 0.85))];
 
-      // Require strong agreement across the vast majority of rows while tolerating a hovered row or blinking caret.
+      // Real overlapping rows (even with ClearType or one hover row) achieve very low error;
+      // require tighter anchor agreement on smaller overlaps so non-overlapping white pages warn cleanly.
+      const isSmallOverlap = overlap / usableH < 0.22;
+      const maxTrimMean = isSmallOverlap ? 4.5 : 6.0;
+      const maxAnchorErr = isSmallOverlap ? 6.5 : 9.5;
+      const maxP85 = isSmallOverlap ? 12.0 : 16.0;
+      const minGood = isSmallOverlap ? 0.86 : 0.80;
+
       if (
-        trimMean <= 5.5 &&
-        meanErr <= 8.0 &&
-        anchorTrimMean <= 9.0 &&
-        goodFraction >= 0.82 &&
-        p85 <= 14.0
+        trimMean <= maxTrimMean &&
+        meanErr <= 8.5 &&
+        anchorTrimMean <= maxAnchorErr &&
+        goodFraction >= minGood &&
+        p85 <= maxP85
       ) {
         const combinedErr =
           anchorErrs.length > 0 ? trimMean * 0.5 + anchorTrimMean * 0.5 : trimMean;
@@ -528,7 +548,7 @@
         region.cols
       );
 
-      // Fallback: if dynamic trimming differed from locked margins, try the locked band with active cols.
+      // Fallback A: if dynamic trimming differed from locked margins, try the locked band with active cols.
       if (!match && this.marginsLocked) {
         const fbTop = this.topMargin;
         const fbBottom = height - this.bottomMargin;
@@ -541,8 +561,19 @@
         }
       }
 
+      // Fallback B: on white webpages/chat apps, blank white top/bottom margins look identical between
+      // frames and can be over-trimmed as "static chrome". Retry on the full frame height [0..height)
+      // so fast scrolls across white pages never miss a valid overlap.
+      if (!match && (region.top > 0 || region.bottom < height)) {
+        match = findVerticalShift(this.lastFrame, bytes, width, 0, height, region.cols);
+        if (match) {
+          matchTop = 0;
+          matchBottom = height;
+        }
+      }
+
       if (!match) {
-        const upMatch = findVerticalShift(
+        let upMatch = findVerticalShift(
           bytes,
           this.lastFrame,
           width,
@@ -550,6 +581,9 @@
           region.bottom,
           region.cols
         );
+        if (!upMatch && (region.top > 0 || region.bottom < height)) {
+          upMatch = findVerticalShift(bytes, this.lastFrame, width, 0, height, region.cols);
+        }
         if (upMatch) {
           return {
             status: 'scroll_up',
@@ -569,11 +603,12 @@
 
       const stride = width * 4;
 
-      // On the first stitched pair, lock sticky top/bottom margins based on the real app layout
-      // so File Explorer ribbons, browser headers, and status bars appear exactly once.
+      // On the first stitched pair, lock sticky top/bottom margins based on the matched band
+      // so File Explorer ribbons, browser headers, and status bars appear once, while blank
+      // white margins on plain webpages don't get mistakenly stripped.
       if (!this.marginsLocked) {
-        const lockTop = Math.min(Math.floor(height * 0.42), region.top);
-        const lockBotMargin = Math.min(Math.floor(height * 0.28), height - region.bottom);
+        const lockTop = Math.min(Math.floor(height * 0.42), matchTop);
+        const lockBotMargin = Math.min(Math.floor(height * 0.28), height - matchBottom);
         this.topMargin = lockTop;
         this.bottomMargin = lockBotMargin;
         this.marginsLocked = true;

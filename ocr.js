@@ -1,5 +1,6 @@
 const fs = require('fs');
 const path = require('path');
+const http = require('http');
 const zlib = require('zlib');
 const { promisify } = require('util');
 const { app, nativeImage } = require('electron');
@@ -31,18 +32,11 @@ function withTimeout(promise, ms, label) {
   return Promise.race([promise, timeoutPromise]).finally(() => clearTimeout(timer));
 }
 
-/**
- * Converts an app.asar path to app.asar.unpacked when packaged, because
- * Node worker_threads and Tesseract WASM require real files on disk.
- */
 function toUnpackedPath(p) {
   if (!p) return p;
   return p.replace(/app\.asar([/\\]|$)/i, 'app.asar.unpacked$1');
 }
 
-/**
- * Computes candidate root directories containing node_modules in priority order.
- */
 function getAppBaseCandidates() {
   const candidates = [];
 
@@ -98,61 +92,115 @@ function findDirContaining(candidates, label) {
 }
 
 /**
- * Unpacks eng.traineddata.gz once asynchronously to userData/ocr-cache/eng.traineddata
- * using an atomic rename so future launches skip decompression while staying 100% offline.
+ * Loads the offline English traineddata into a Buffer, caching the uncompressed
+ * copy once inside userData/ocr-cache so repeat launches start immediately.
  */
-async function prepareFastLangPath(langPath, gzip, onProgress) {
-  if (!gzip) return { langPath, gzip: false };
-  try {
-    const gzFile = path.join(langPath, 'eng.traineddata.gz');
-    if (!fileExists(gzFile)) return { langPath, gzip };
+async function loadOfflineLangBuffer(langPath, gzip, onProgress) {
+  const gzFile = path.join(langPath, 'eng.traineddata.gz');
+  const rawFile = path.join(langPath, 'eng.traineddata');
 
+  if (!gzip && fileExists(rawFile)) {
+    const buf = await fs.promises.readFile(rawFile);
+    return { buffer: buf, fileName: 'eng.traineddata', gzip: false };
+  }
+
+  try {
     const cacheDir = path.join(app.getPath('userData'), 'ocr-cache');
     const cachedFile = path.join(cacheDir, 'eng.traineddata');
 
     if (fileExists(cachedFile)) {
       const stat = await fs.promises.stat(cachedFile);
       if (stat.size > 1024 * 1024) {
-        return { langPath: cacheDir, gzip: false };
+        if (onProgress) {
+          onProgress({ stage: 'loading-lang', current: 1, total: activeSliceCount, percent: 55 });
+        }
+        const buf = await fs.promises.readFile(cachedFile);
+        return { buffer: buf, fileName: 'eng.traineddata', gzip: false };
       }
     }
 
     if (onProgress) {
-      onProgress({ stage: 'loading-lang', current: 1, total: activeSliceCount, percent: 15 });
+      onProgress({ stage: 'loading-lang', current: 1, total: activeSliceCount, percent: 20 });
     }
-
     await fs.promises.mkdir(cacheDir, { recursive: true });
     const compressed = await fs.promises.readFile(gzFile);
 
     if (onProgress) {
-      onProgress({ stage: 'loading-lang', current: 1, total: activeSliceCount, percent: 45 });
+      onProgress({ stage: 'loading-lang', current: 1, total: activeSliceCount, percent: 50 });
     }
-
     const uncompressed = await gunzipAsync(compressed);
     const tmpFile = path.join(cacheDir, `eng.traineddata.${process.pid}.tmp`);
     await fs.promises.writeFile(tmpFile, uncompressed);
     await fs.promises.rename(tmpFile, cachedFile);
 
     if (onProgress) {
-      onProgress({ stage: 'loading-lang', current: 1, total: activeSliceCount, percent: 85 });
+      onProgress({ stage: 'loading-lang', current: 1, total: activeSliceCount, percent: 80 });
     }
-
-    return { langPath: cacheDir, gzip: false };
+    return { buffer: uncompressed, fileName: 'eng.traineddata', gzip: false };
   } catch {
-    // Fall back safely to the bundled .gz file if userData cannot be written.
-    return { langPath, gzip: true };
+    const fallbackFile = fileExists(gzFile) ? gzFile : rawFile;
+    const isGz = fallbackFile.endsWith('.gz');
+    const buf = await fs.promises.readFile(fallbackFile);
+    return {
+      buffer: buf,
+      fileName: isGz ? 'eng.traineddata.gz' : 'eng.traineddata',
+      gzip: isGz,
+    };
   }
 }
 
 /**
- * Resolves all local Tesseract.js runtime files (module, worker script, core folder,
- * and English traineddata) inside app.asar.unpacked (packaged) or node_modules (dev).
- * Never downloads anything from the internet.
+ * Serves the local English traineddata buffer exclusively on 127.0.0.1 loopback memory
+ * so Tesseract.js v5's node-fetch always gets a valid absolute http:// URL on Windows
+ * (fixes "TypeError: Only absolute URLs are supported") with ZERO internet access.
  */
+function startLocalLangServer(langBuffer, fileName) {
+  return new Promise((resolve, reject) => {
+    const server = http.createServer((req, res) => {
+      const reqPath = (req.url || '').split('?')[0].replace(/\/+/g, '/');
+      if (reqPath !== `/${fileName}`) {
+        res.writeHead(404);
+        res.end('Not found');
+        return;
+      }
+      res.writeHead(200, {
+        'Content-Type': 'application/octet-stream',
+        'Content-Length': langBuffer.length,
+        'Cache-Control': 'no-store',
+        Connection: 'close',
+      });
+      res.end(langBuffer);
+    });
+
+    server.on('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const addr = server.address();
+      if (!addr || typeof addr !== 'object') {
+        server.close();
+        reject(new Error('Could not bind local loopback OCR server.'));
+        return;
+      }
+      resolve({
+        url: `http://127.0.0.1:${addr.port}`,
+        close: () =>
+          new Promise((done) => {
+            try {
+              server.close(() => done());
+              if (typeof server.closeAllConnections === 'function') {
+                server.closeAllConnections();
+              }
+            } catch {
+              done();
+            }
+          }),
+      });
+    });
+  });
+}
+
 function resolveOfflineTesseract() {
   const bases = getAppBaseCandidates();
 
-  // 1. Locate tesseract.js package directory
   const tesseractCandidates = [];
   for (const base of bases) {
     tesseractCandidates.push(path.join(base, 'node_modules', 'tesseract.js'));
@@ -183,7 +231,6 @@ function resolveOfflineTesseract() {
     );
   }
 
-  // 2. Locate tesseract.js-core directory and require real .wasm.js files
   const coreCandidates = [];
   for (const base of bases) {
     coreCandidates.push(path.join(base, 'node_modules', 'tesseract.js-core'));
@@ -210,7 +257,6 @@ function resolveOfflineTesseract() {
     throw new Error(`Missing tesseract.js-core files. Checked: ${coreCandidates.join(' | ')}`);
   }
 
-  // 3. Locate @tesseract.js-data/eng folder containing eng.traineddata.gz (or eng.traineddata)
   const engRoots = [];
   for (const base of bases) {
     engRoots.push(path.join(base, 'node_modules', '@tesseract.js-data', 'eng'));
@@ -349,7 +395,10 @@ function toFastGrayscalePng(targetImg) {
 function handleWorkerLog(msg) {
   if (!activeProgressCb || !msg) return;
   const st = String(msg.status || '').toLowerCase();
-  const p = typeof msg.progress === 'number' ? Math.max(0, Math.min(100, Math.round(msg.progress * 100))) : 0;
+  const p =
+    typeof msg.progress === 'number'
+      ? Math.max(0, Math.min(100, Math.round(msg.progress * 100)))
+      : 0;
 
   if (st.includes('loading tesseract core')) {
     activeProgressCb({ stage: 'loading-core', current: 1, total: activeSliceCount, percent: p || 15 });
@@ -371,17 +420,17 @@ function handleWorkerLog(msg) {
 }
 
 async function getOrCreateWorker(offline, runId, onProgress) {
-  const fastLang = await prepareFastLangPath(offline.langPath, offline.gzip, onProgress);
-  if (runId !== activeRunId) {
-    throw Object.assign(new Error('Cancelled'), { canceled: true });
-  }
-
-  const key = `${offline.workerPath}|${offline.corePath}|${fastLang.langPath}|${fastLang.gzip}`;
+  const key = `${offline.workerPath}|${offline.corePath}|${offline.langPath}`;
   if (cachedWorker && cachedWorkerKey === key) {
     return cachedWorker;
   }
 
   await terminateOcrWorker();
+
+  const langData = await loadOfflineLangBuffer(offline.langPath, offline.gzip, onProgress);
+  if (runId !== activeRunId) {
+    throw Object.assign(new Error('Cancelled'), { canceled: true });
+  }
 
   let createWorker;
   try {
@@ -397,12 +446,15 @@ async function getOrCreateWorker(offline, runId, onProgress) {
     throw new Error(`Offline text reader failed to initialize from ${offline.tesseractDir}.`);
   }
 
+  // Serve traineddata from 127.0.0.1 memory so Tesseract.js v5 never hits "Only absolute URLs are supported".
+  const localServer = await startLocalLangServer(langData.buffer, langData.fileName);
+
   lastWorkerError = null;
   const workerOptions = {
     workerPath: offline.workerPath,
     corePath: offline.corePath,
-    langPath: fastLang.langPath,
-    gzip: fastLang.gzip,
+    langPath: localServer.url,
+    gzip: langData.gzip,
     cacheMethod: 'none',
     workerBlobURL: false,
     errorHandler: (err) => {
@@ -436,6 +488,8 @@ async function getOrCreateWorker(offline, runId, onProgress) {
         ? `Could not start offline OCR (${detail}).`
         : `Could not start offline OCR (worker: ${offline.workerPath}).`
     );
+  } finally {
+    await localServer.close();
   }
 
   cachedWorker = worker;
@@ -462,11 +516,6 @@ async function cancelOcrJob() {
   await terminateOcrWorker();
 }
 
-/**
- * Extracts English text offline from a PNG file using Tesseract.js.
- * Reuses a warm worker, caches the unpacked English dictionary once locally,
- * supports instant cancellation, and times out cleanly if stalled.
- */
 async function extractTextFromPng(pngPath, onProgress) {
   if (!pngPath || !fileExists(pngPath)) {
     throw new Error(`Screenshot file not found: ${pngPath || '(empty)'}`);
@@ -585,6 +634,8 @@ module.exports = {
   terminateOcrWorker,
   planVerticalSlices,
   resolveOfflineTesseract,
+  startLocalLangServer,
+  loadOfflineLangBuffer,
   toUnpackedPath,
   getAppBaseCandidates,
 };

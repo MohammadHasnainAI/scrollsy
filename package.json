@@ -1,16 +1,14 @@
 {
   "name": "scrollsy",
   "productName": "Scrollsy",
-  "version": "1.0.5",
-  "description": "Offline desktop screenshot, scrolling capture, and text extraction app.",
+  "version": "2.0.0",
+  "description": "Offline Windows scrolling screenshot and text extraction app.",
   "main": "main.js",
   "private": true,
   "license": "MIT",
   "scripts": {
     "start": "electron .",
-    "build:win": "electron-builder --win --x64 --publish never",
-    "build:mac": "electron-builder --mac --x64 --arm64 --publish never",
-    "build:all": "electron-builder --win --mac --publish never"
+    "build:win": "electron-builder --win --x64 --publish never"
   },
   "dependencies": {
     "@tesseract.js-data/eng": "^1.0.0",
@@ -22,13 +20,12 @@
     "electron-builder": "^25.1.8"
   },
   "build": {
-    "appId": "com.scrollsy.desktop",
+    "appId": "com.scrollsy.windows",
     "productName": "Scrollsy",
     "asar": true,
     "asarUnpack": [
       "node_modules/**/*"
     ],
-    "afterPack": "scripts/adhoc-sign.js",
     "directories": {
       "output": "dist",
       "buildResources": "assets"
@@ -64,35 +61,6 @@
       "createStartMenuShortcut": true,
       "shortcutName": "Scrollsy",
       "deleteAppDataOnUninstall": false
-    },
-    "mac": {
-      "category": "public.app-category.utilities",
-      "icon": "assets/icon.png",
-      "identity": null,
-      "hardenedRuntime": false,
-      "gatekeeperAssess": false,
-      "target": [
-        "dmg"
-      ],
-      "artifactName": "Scrollsy-${version}-Mac-${arch}.${ext}",
-      "extendInfo": {
-        "NSScreenCaptureUsageDescription": "Scrollsy needs Screen Recording permission so it can take screenshots on your Mac."
-      }
-    },
-    "dmg": {
-      "title": "Scrollsy Installer",
-      "contents": [
-        {
-          "x": 140,
-          "y": 220
-        },
-        {
-          "x": 400,
-          "y": 220,
-          "type": "link",
-          "path": "/Applications"
-        }
-      ]
     }
   }
 }

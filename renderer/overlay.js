@@ -40,8 +40,8 @@
 
   function showChoiceBar(r) {
     choiceBar.style.display = 'flex';
-    const barW = choiceBar.offsetWidth || 470;
-    const barH = choiceBar.offsetHeight || 76;
+    const barW = choiceBar.offsetWidth || 320;
+    const barH = choiceBar.offsetHeight || 68;
 
     let left = r.x + r.width / 2 - barW / 2;
     let top = r.y + r.height + 14;
@@ -103,7 +103,7 @@
     const width = Math.abs(e.clientX - startX);
     const height = Math.abs(e.clientY - startY);
 
-    if (width < 20 || height < 20) {
+    if (width < 40 || height < 60) {
       resetSelection();
       return;
     }
@@ -126,19 +126,14 @@
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       window.scrollsy.cancelCapture();
+    } else if (e.key === 'Enter' && rect) {
+      window.scrollsy.startScrollCapture(rect);
     }
   });
 
   window.addEventListener('contextmenu', (e) => {
     e.preventDefault();
     window.scrollsy.cancelCapture();
-  });
-
-  document.getElementById('btnNormal').addEventListener('click', (e) => {
-    e.stopPropagation();
-    if (rect) {
-      window.scrollsy.finishNormalCapture(rect);
-    }
   });
 
   document.getElementById('btnScroll').addEventListener('click', (e) => {

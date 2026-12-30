@@ -21,13 +21,7 @@ contextBridge.exposeInMainWorld('scrollsy', {
   copyText: (text) => ipcRenderer.invoke('preview:copy-text', text),
   retake: () => ipcRenderer.send('capture:start'),
 
-  // macOS Screen Recording permission
-  checkMacPermission: () => ipcRenderer.invoke('mac:check-permission'),
-  openMacScreenSettings: () => ipcRenderer.send('mac:open-settings'),
-  relaunchApp: () => ipcRenderer.send('app:relaunch'),
-
   // Overlay actions (area selection window)
-  finishNormalCapture: (rect) => ipcRenderer.send('overlay:normal-capture', rect),
   startScrollCapture: (rect) => ipcRenderer.send('overlay:start-scroll', rect),
   cancelCapture: () => ipcRenderer.send('overlay:cancel'),
   clearOtherSelections: () => ipcRenderer.send('overlay:selection-started'),

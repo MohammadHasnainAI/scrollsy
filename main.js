@@ -10,8 +10,6 @@ const {
   clipboard,
   dialog,
   nativeImage,
-  systemPreferences,
-  shell,
 } = require('electron');
 const path = require('path');
 const fs = require('fs');
@@ -19,12 +17,12 @@ const { pathToFileURL } = require('url');
 const { ScrollStitcher } = require('./stitcher');
 const { extractTextFromPng, cancelOcrJob, terminateOcrWorker } = require('./ocr');
 
-const IS_MAC = process.platform === 'darwin';
 const DEFAULT_SHORTCUT = 'CommandOrControl+Shift+C';
 const MAX_STITCH_HEIGHT = 5000;
 const MAX_CLIPBOARD_HEIGHT = 15000;
+const SCROLL_TICK_MS = 350;
 
-// Ensure only one copy of Scrollsy can run.
+// Ensure only one copy of Scrollsy runs at a time.
 const gotSingleLock = app.requestSingleInstanceLock();
 if (!gotSingleLock) {
   app.exit(0);
@@ -58,7 +56,6 @@ if (!gotSingleLock) {
     pngPath: null,
     width: 0,
     height: 0,
-    mode: 'normal',
   };
 
   let settings = {
@@ -130,15 +127,14 @@ if (!gotSingleLock) {
         });
       }
     } catch {
-      // Skip if OS refuses login item update
+      // Skip if Windows refuses login item update
     }
   }
 
   function formatShortcutLabel(accelerator) {
-    if (!accelerator) return IS_MAC ? 'Cmd + Shift + C' : 'Ctrl + Shift + C';
+    if (!accelerator) return 'Ctrl + Shift + C';
     return accelerator
-      .replace(/CommandOrControl/gi, IS_MAC ? 'Cmd' : 'Ctrl')
-      .replace(/Command/gi, 'Cmd')
+      .replace(/CommandOrControl/gi, 'Ctrl')
       .replace(/Control/gi, 'Ctrl')
       .replace(/\+/g, ' + ');
   }
@@ -163,17 +159,8 @@ if (!gotSingleLock) {
       shortcutRegistered = false;
       return {
         ok: false,
-        error: 'Could not use that shortcut. Try Ctrl/Cmd + Shift + another letter.',
+        error: 'Could not use that shortcut. Try Ctrl + Shift + another letter.',
       };
-    }
-  }
-
-  function checkMacScreenPermission() {
-    if (!IS_MAC) return 'granted';
-    try {
-      return systemPreferences.getMediaAccessStatus('screen');
-    } catch {
-      return 'granted';
     }
   }
 
@@ -194,18 +181,13 @@ if (!gotSingleLock) {
 
   function createTray() {
     if (tray) return;
-    const icon = IS_MAC ? loadAssetIcon('trayTemplate.png') : loadAssetIcon('tray-icon.png');
-    if (IS_MAC && !icon.isEmpty()) {
-      icon.setTemplateImage(true);
-    }
+    const icon = loadAssetIcon('tray-icon.png');
     tray = new Tray(icon);
     tray.setToolTip(getTrayTooltip());
     rebuildTrayMenu();
 
     tray.on('click', () => {
-      if (!IS_MAC) {
-        showMainWindow('home');
-      }
+      showMainWindow('home');
     });
   }
 
@@ -213,7 +195,7 @@ if (!gotSingleLock) {
     if (!tray) return;
     const menu = Menu.buildFromTemplate([
       {
-        label: `Take Screenshot  (${formatShortcutLabel(settings.shortcut)})`,
+        label: `Start Scrolling Capture  (${formatShortcutLabel(settings.shortcut)})`,
         click: () => startCaptureFlow(),
       },
       { type: 'separator' },
@@ -229,14 +211,6 @@ if (!gotSingleLock) {
         label: 'Settings',
         click: () => showMainWindow('settings'),
       },
-      ...(IS_MAC
-        ? [
-            {
-              label: 'Mac Screen Permission',
-              click: () => showMainWindow('mac-permission'),
-            },
-          ]
-        : []),
       { type: 'separator' },
       {
         label: 'Quit Scrollsy',
@@ -253,14 +227,14 @@ if (!gotSingleLock) {
 
   function createMainWindow() {
     const primary = screen.getPrimaryDisplay().workAreaSize;
-    const width = Math.min(960, Math.max(540, primary.width - 48));
-    const height = Math.min(740, Math.max(500, primary.height - 48));
+    const width = Math.min(980, Math.max(540, primary.width - 48));
+    const height = Math.min(760, Math.max(520, primary.height - 48));
 
     mainWindow = new BrowserWindow({
       width,
       height,
       minWidth: 520,
-      minHeight: 480,
+      minHeight: 500,
       show: false,
       title: 'Scrollsy',
       backgroundColor: '#F7F7F5',
@@ -285,9 +259,6 @@ if (!gotSingleLock) {
       if (!isQuitting) {
         event.preventDefault();
         mainWindow.hide();
-        if (IS_MAC && app.dock) {
-          app.dock.hide();
-        }
       }
     });
 
@@ -299,9 +270,6 @@ if (!gotSingleLock) {
   function showMainWindow(view) {
     if (!mainWindow) {
       createMainWindow();
-    }
-    if (IS_MAC && app.dock) {
-      app.dock.show();
     }
     if (mainWindow.isMinimized()) {
       mainWindow.restore();
@@ -454,11 +422,6 @@ if (!gotSingleLock) {
       return;
     }
 
-    if (IS_MAC && checkMacScreenPermission() !== 'granted') {
-      showMainWindow('mac-permission');
-      return;
-    }
-
     isStartingCapture = true;
     try {
       cleanupOverlays();
@@ -475,7 +438,7 @@ if (!gotSingleLock) {
       const capturedList = await captureAllDisplayImages(displays);
 
       if (capturedList.length === 0) {
-        showMainWindow(IS_MAC ? 'mac-permission' : 'home');
+        showMainWindow('home');
         return;
       }
 
@@ -496,7 +459,6 @@ if (!gotSingleLock) {
           minimizable: false,
           maximizable: false,
           fullscreenable: false,
-          enableLargerThanScreen: true,
           hasShadow: false,
           backgroundColor: '#00000000',
           webPreferences: {
@@ -509,9 +471,6 @@ if (!gotSingleLock) {
 
         applyExactDisplayBounds(win, display);
         win.setAlwaysOnTop(true, 'screen-saver');
-        if (IS_MAC) {
-          win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
-        }
 
         overlayWindows.push(win);
         overlaySnapshots.set(win.id, { nativeImage: image, display });
@@ -533,7 +492,7 @@ if (!gotSingleLock) {
       }
     } catch {
       cleanupOverlays();
-      showMainWindow(IS_MAC ? 'mac-permission' : 'home');
+      showMainWindow('home');
     } finally {
       isStartingCapture = false;
     }
@@ -574,8 +533,8 @@ if (!gotSingleLock) {
     return image.crop({ x, y, width, height });
   }
 
-  function showPreviewFromPngBuffer(pngBuffer, width, height, mode, meta) {
-    // Cancel any running OCR from an earlier screenshot so the new screenshot starts fresh.
+  function showPreviewFromPngBuffer(pngBuffer, width, height, meta) {
+    // Cancel any running OCR from an earlier capture so the new one starts fresh.
     ocrJobCounter += 1;
     cancelOcrJob();
 
@@ -593,7 +552,6 @@ if (!gotSingleLock) {
       pngPath: tempPath,
       width,
       height,
-      mode,
     };
     cleanupTempPreview(oldPath);
 
@@ -607,7 +565,6 @@ if (!gotSingleLock) {
           dataUrl: fileUrl,
           width,
           height,
-          mode,
           framesCount: extra.framesCount || 1,
           hadNoOverlap: Boolean(extra.hadNoOverlap),
           reachedLimit: Boolean(extra.reachedLimit),
@@ -694,8 +651,8 @@ if (!gotSingleLock) {
       stitcher: new ScrollStitcher({ maxHeight: MAX_STITCH_HEIGHT }),
     };
 
-    // Wait briefly so the dimmed selection overlay is fully gone before the first frame is captured.
-    await wait(260);
+    // Wait briefly so the dimmed selection overlay is completely gone before capturing frame 1.
+    await wait(240);
     if (!scrollState.active || scrollState.sessionId !== sessionId) {
       return;
     }
@@ -714,7 +671,6 @@ if (!gotSingleLock) {
       resizable: false,
       movable: false,
       hasShadow: false,
-      enableLargerThanScreen: true,
       backgroundColor: '#00000000',
       webPreferences: {
         preload: path.join(__dirname, 'preload.js'),
@@ -727,11 +683,8 @@ if (!gotSingleLock) {
     scrollFrameWindow.setAlwaysOnTop(true, 'screen-saver');
     scrollFrameWindow.setIgnoreMouseEvents(true, { forward: true });
     scrollFrameWindow.setFocusable(false);
-    // Border is drawn strictly 5px outside the capture rect; omit setContentProtection on this
-    // fullscreen window so older Windows builds/VMs never render it as a black screen in captures.
-    if (IS_MAC) {
-      scrollFrameWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
-    }
+    // Border is drawn strictly 5px outside the capture rect; avoid setContentProtection on this
+    // fullscreen window so older Windows builds/VMs never capture it as black.
     scrollFrameWindow.webContents.once('did-finish-load', () => {
       if (
         scrollState.active &&
@@ -744,7 +697,6 @@ if (!gotSingleLock) {
         scrollFrameWindow.setFocusable(false);
         scrollFrameWindow.webContents.send('scroll-frame:init', { rect: scrollState.rect });
         scrollFrameWindow.showInactive();
-        // Re-apply after showing so wheel events pass straight through anywhere inside the selection.
         scrollFrameWindow.setIgnoreMouseEvents(true, { forward: true });
       }
     });
@@ -764,7 +716,6 @@ if (!gotSingleLock) {
       resizable: false,
       movable: true,
       hasShadow: true,
-      acceptFirstMouse: true,
       backgroundColor: '#00000000',
       webPreferences: {
         preload: path.join(__dirname, 'preload.js'),
@@ -778,9 +729,6 @@ if (!gotSingleLock) {
       scrollControlWindow.setContentProtection(true);
     } catch {
       // Ignore if unavailable
-    }
-    if (IS_MAC) {
-      scrollControlWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
     }
     scrollControlWindow.webContents.once('did-finish-load', () => {
       if (
@@ -841,11 +789,11 @@ if (!gotSingleLock) {
         }
       }
       if (scrollState.active && scrollState.sessionId === sessionId) {
-        scrollState.timer = setTimeout(tick, 500);
+        scrollState.timer = setTimeout(tick, SCROLL_TICK_MS);
       }
     };
 
-    // Capture the initial frame right away, then automatically every 500ms while scrolling.
+    // Capture the first frame right away, then every 350ms so brisk mouse-wheel scrolls overlap reliably.
     scrollState.timer = setTimeout(tick, 40);
   }
 
@@ -862,7 +810,6 @@ if (!gotSingleLock) {
       scrollState.timer = null;
     }
 
-    // Hide border and control bar immediately so they never appear in the final frame.
     if (scrollFrameWindow && !scrollFrameWindow.isDestroyed()) {
       scrollFrameWindow.hide();
     }
@@ -870,7 +817,6 @@ if (!gotSingleLock) {
       scrollControlWindow.hide();
     }
 
-    // Wait briefly if an earlier tick is still capturing so stitcher.addFrame never races.
     let waited = 0;
     while (scrollState.capturing && waited < 600) {
       await wait(40);
@@ -879,7 +825,6 @@ if (!gotSingleLock) {
 
     try {
       if (!skipFinalFrame) {
-        // Wait 500ms after Done so the final scroll position settles cleanly before capturing.
         await wait(500);
         if (targetDisplay && targetRect && stitcher && !stitcher.reachedLimit) {
           const finalDisplay = await captureSingleDisplayImage(targetDisplay);
@@ -925,7 +870,7 @@ if (!gotSingleLock) {
         showMainWindow('home');
         return;
       }
-      showPreviewFromPngBuffer(pngBuffer, result.width, result.height, 'scrolling', {
+      showPreviewFromPngBuffer(pngBuffer, result.width, result.height, {
         framesCount: result.framesCount,
         hadNoOverlap: result.hadNoOverlap,
         reachedLimit: result.reachedLimit,
@@ -940,14 +885,12 @@ if (!gotSingleLock) {
 
   ipcMain.handle('app:get-state', () => {
     return {
-      platform: process.platform,
-      isMac: IS_MAC,
       shortcut: settings.shortcut,
       shortcutLabel: formatShortcutLabel(settings.shortcut),
       startAtLogin: settings.startAtLogin,
-      macPermission: checkMacScreenPermission(),
       hasPreview: Boolean(lastCapture.pngPath && fs.existsSync(lastCapture.pngPath)),
       shortcutRegistered,
+      maxHeight: MAX_STITCH_HEIGHT,
     };
   });
 
@@ -962,7 +905,6 @@ if (!gotSingleLock) {
   ipcMain.on('app:hide-window', () => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.hide();
-      if (IS_MAC && app.dock) app.dock.hide();
     }
   });
 
@@ -1068,7 +1010,7 @@ if (!gotSingleLock) {
     const defaultPath = path.join(settings.lastSaveDir || app.getPath('pictures'), defaultName);
 
     const result = await dialog.showSaveDialog(mainWindow || undefined, {
-      title: 'Save Screenshot as PNG',
+      title: 'Save Scrolling Screenshot as PNG',
       defaultPath,
       filters: [{ name: 'PNG Image', extensions: ['png'] }],
     });
@@ -1092,7 +1034,6 @@ if (!gotSingleLock) {
       return { ok: false, error: 'No screenshot found to read.' };
     }
 
-    // Cancel any earlier OCR job cleanly instead of blocking with "Already reading text."
     ocrJobCounter += 1;
     const jobId = ocrJobCounter;
     await cancelOcrJob();
@@ -1136,24 +1077,6 @@ if (!gotSingleLock) {
     }
   });
 
-  ipcMain.handle('mac:check-permission', () => {
-    return checkMacScreenPermission();
-  });
-
-  ipcMain.on('mac:open-settings', () => {
-    if (IS_MAC) {
-      shell.openExternal(
-        'x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture'
-      );
-    }
-  });
-
-  ipcMain.on('app:relaunch', () => {
-    isQuitting = true;
-    app.relaunch();
-    app.quit();
-  });
-
   ipcMain.on('overlay:selection-started', (event) => {
     const senderWin = BrowserWindow.fromWebContents(event.sender);
     for (const win of overlayWindows) {
@@ -1161,20 +1084,6 @@ if (!gotSingleLock) {
         win.webContents.send('overlay:reset');
       }
     }
-  });
-
-  ipcMain.on('overlay:normal-capture', (event, rect) => {
-    const senderWin = BrowserWindow.fromWebContents(event.sender);
-    const entry = senderWin ? overlaySnapshots.get(senderWin.id) : null;
-    if (!entry || !rect || rect.width < 4 || rect.height < 4) {
-      cleanupOverlays();
-      return;
-    }
-    const cropped = cropNativeImageToRect(entry.nativeImage, entry.display, rect);
-    const size = cropped.getSize();
-    const pngBuffer = cropped.toPNG();
-    cleanupOverlays();
-    showPreviewFromPngBuffer(pngBuffer, size.width, size.height, 'normal');
   });
 
   ipcMain.on('overlay:start-scroll', (event, rect) => {
@@ -1216,10 +1125,6 @@ if (!gotSingleLock) {
     terminateOcrWorker();
   });
 
-  app.on('activate', () => {
-    showMainWindow('home');
-  });
-
   app.whenReady().then(() => {
     loadSettings();
     applyAutoLaunch();
@@ -1228,28 +1133,18 @@ if (!gotSingleLock) {
     registerCaptureShortcut(settings.shortcut);
     rebuildTrayMenu();
 
-    const loginSettings =
-      IS_MAC || process.platform === 'win32'
-        ? (() => {
-            try {
-              return app.getLoginItemSettings();
-            } catch {
-              return {};
-            }
-          })()
-        : {};
+    let loginSettings = {};
+    try {
+      loginSettings = app.getLoginItemSettings();
+    } catch {
+      loginSettings = {};
+    }
     const launchedHidden = Boolean(
       loginSettings.wasOpenedAsHidden || process.argv.includes('--hidden')
     );
 
     if (!launchedHidden) {
-      if (IS_MAC && checkMacScreenPermission() !== 'granted') {
-        showMainWindow('mac-permission');
-      } else {
-        showMainWindow('home');
-      }
-    } else if (IS_MAC && app.dock) {
-      app.dock.hide();
+      showMainWindow('home');
     }
   });
 }
