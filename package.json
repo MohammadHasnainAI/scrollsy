@@ -1,7 +1,7 @@
 {
   "name": "scrollsy",
   "productName": "Scrollsy",
-  "version": "1.0.1",
+  "version": "1.0.3",
   "description": "Offline desktop screenshot, scrolling capture, and text extraction app.",
   "main": "main.js",
   "private": true,
@@ -14,7 +14,8 @@
   },
   "dependencies": {
     "@tesseract.js-data/eng": "^1.0.0",
-    "tesseract.js": "^5.1.1"
+    "tesseract.js": "^5.1.1",
+    "tesseract.js-core": "^5.1.1"
   },
   "devDependencies": {
     "electron": "^33.2.0",
@@ -41,7 +42,8 @@
       "THIRD_PARTY_LICENSES.txt",
       "PRIVACY.md",
       "renderer/**/*",
-      "assets/**/*"
+      "assets/**/*",
+      "node_modules/**/*"
     ],
     "win": {
       "target": [

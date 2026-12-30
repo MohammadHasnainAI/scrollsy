@@ -11,17 +11,17 @@
       <header class="top-bar">
         <div class="brand">
           <div class="brand-mark" aria-hidden="true">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-              <path d="M7 3h7l5 5v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z" fill="#ffffff" />
-              <path d="M14 3v5h5" fill="#d1d5db" />
-              <path d="M12 10.5v6.5m0 0-3-3m3 3 3-3" stroke="#14532d" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" />
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M7 3h7l5 5v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z" fill="#FFFFFF" />
+              <path d="M14 3v5h5" fill="#E0E0E0" />
+              <path d="M12 10.5v6.5m0 0-3-3m3 3 3-3" stroke="#14532D" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" />
             </svg>
           </div>
           <span>Scrollsy</span>
         </div>
 
         <nav class="top-actions" aria-label="Navigation">
-          <button id="navHome" class="icon-btn" type="button">Home</button>
+          <button id="navHome" class="icon-btn active" type="button">Home</button>
           <button id="navHelp" class="icon-btn" type="button">Help</button>
           <button id="navSettings" class="icon-btn" type="button">Settings</button>
         </nav>
@@ -31,43 +31,53 @@
       <section id="view-home" class="view active">
         <div class="home-card">
           <div id="macBanner" class="mac-warning" hidden>
-            <span>Mac needs permission first</span>
+            <span>Mac needs Screen Recording permission first</span>
             <button id="macBannerBtn" type="button">Allow Now</button>
           </div>
 
-          <button id="btnCapture" class="hero-btn" type="button">
-            <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" />
-              <circle cx="12" cy="13" r="3" />
-            </svg>
-            <span>Take Screenshot</span>
-          </button>
+          <div class="home-center">
+            <span class="swiss-kicker">Offline Screen Capture</span>
+            <h1 class="home-heading">Capture, Scroll,<br />and Read Text.</h1>
 
-          <div class="shortcut-hint">
-            <span>Or press</span>
-            <span id="homeShortcut" class="kbd">Ctrl + Shift + C</span>
+            <div class="home-cta-row">
+              <button id="btnCapture" class="hero-btn" type="button">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" />
+                  <circle cx="12" cy="13" r="3" />
+                </svg>
+                <span>Take Screenshot</span>
+              </button>
+
+              <div class="shortcut-hint">
+                <span>or press</span>
+                <span id="homeShortcut" class="kbd">Ctrl + Shift + C</span>
+              </div>
+            </div>
           </div>
 
-          <div class="quick-grid">
-            <button id="btnOpenHelp" class="big-tile" type="button">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <circle cx="12" cy="12" r="10" />
-                <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
-                <path d="M12 17h.01" />
-              </svg>
-              <span>3-Step Help</span>
-            </button>
-            <button id="btnOpenSettings" class="big-tile" type="button">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <circle cx="12" cy="12" r="3" />
-                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
-              </svg>
-              <span>Settings</span>
-            </button>
+          <div>
+            <div class="home-footer-grid">
+              <button id="btnOpenHelp" class="big-tile" type="button">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="10" />
+                  <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
+                  <path d="M12 17h.01" />
+                </svg>
+                <span>3-Step Help</span>
+              </button>
+              <button id="btnOpenSettings" class="big-tile" type="button">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="3" />
+                  <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+                </svg>
+                <span>Settings</span>
+              </button>
+            </div>
+            <div class="home-notes" style="margin-top: 14px;">
+              <p id="trayHint" class="tray-note">Closing this window keeps Scrollsy ready in the tray.</p>
+              <p class="tray-note">Screenshots stay on your computer. Only capture content you are allowed to.</p>
+            </div>
           </div>
-
-          <p id="trayHint" class="tray-note">Closing this window keeps Scrollsy ready in the tray.</p>
-          <p class="tray-note">Screenshots stay on your computer. Only capture content you are allowed to.</p>
         </div>
       </section>
 
@@ -78,6 +88,10 @@
           <button id="btnToggleZoom" class="icon-btn" type="button">Full Size</button>
         </div>
 
+        <div id="previewWarnBanner" class="preview-banner" hidden>
+          Scroll slower! No overlap was found between scrolls, so only one screen was saved.
+        </div>
+
         <div id="previewStage" class="preview-stage fit-mode">
           <img id="previewImg" alt="Captured screenshot preview" />
         </div>
@@ -85,7 +99,7 @@
         <!-- Extracted Text Panel (offline Tesseract.js) -->
         <div id="ocrPanel" class="ocr-panel" hidden>
           <div class="ocr-header">
-            <div>
+            <div style="min-width: 0; flex: 1;">
               <div class="ocr-title">Extracted Text</div>
               <div id="ocrStatus" class="ocr-status">Read offline on your computer</div>
             </div>
@@ -105,16 +119,16 @@
 
         <div class="preview-actions">
           <button id="btnCopy" class="action-btn primary" type="button">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
-              <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="9" y="9" width="13" height="13" rx="1" ry="1" />
+              <path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1" />
             </svg>
             <span id="copyLabel">Copy</span>
           </button>
 
           <button id="btnSave" class="action-btn success" type="button">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 15v4H3v-4" />
               <polyline points="7 10 12 15 17 10" />
               <line x1="12" y1="15" x2="12" y2="3" />
             </svg>
@@ -122,7 +136,7 @@
           </button>
 
           <button id="btnExtractText" class="action-btn secondary" type="button">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M4 7V4h16v3" />
               <path d="M9 20h6" />
               <path d="M12 4v16" />
@@ -131,7 +145,7 @@
           </button>
 
           <button id="btnRetake" class="action-btn secondary" type="button">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <polyline points="1 4 1 10 7 10" />
               <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10" />
             </svg>
@@ -199,8 +213,8 @@
             <div class="step-card">
               <div class="step-num">1</div>
               <div class="step-icon" aria-hidden="true">
-                <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <rect x="2" y="4" width="20" height="16" rx="2" />
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="2" y="4" width="20" height="16" rx="1" />
                   <path d="M6 8h.01M10 8h.01M14 8h.01M18 8h.01M8 12h.01M12 12h.01M16 12h.01M7 16h10" />
                 </svg>
               </div>
@@ -211,20 +225,20 @@
             <div class="step-card">
               <div class="step-num">2</div>
               <div class="step-icon" aria-hidden="true">
-                <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M6 2v14a2 2 0 0 0 2 2h14" />
                   <path d="M18 22V8a2 2 0 0 0-2-2H2" />
                 </svg>
               </div>
               <div class="step-title">Drag &amp; Pick</div>
-              <div class="step-desc">Drag a box. Choose Normal or Scrolling. For scrolling, scroll slowly and click Done.</div>
+              <div class="step-desc">Drag a box. Choose Normal or Scrolling. Scroll slowly inside the box, then click Done.</div>
             </div>
 
             <div class="step-card">
               <div class="step-num">3</div>
               <div class="step-icon" aria-hidden="true">
-                <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M21 15v4H3v-4" />
                   <polyline points="7 10 12 15 17 10" />
                   <line x1="12" y1="15" x2="12" y2="3" />
                 </svg>

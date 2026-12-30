@@ -20,19 +20,20 @@
         pointer-events: none;
       }
 
-      /* Drawn strictly 4px OUTSIDE the capture rectangle so it never appears inside the picture */
+      /* Drawn strictly 5px OUTSIDE the capture rectangle so it never appears inside the picture */
       #frameBorder {
         position: fixed;
         display: none;
-        border: 3px solid #166534;
-        border-radius: 6px;
-        box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.9);
+        border: 3px solid #14532D;
+        border-radius: 0;
+        box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.92);
         background: transparent;
-        transition: border-color 150ms ease;
+        pointer-events: none;
+        transition: border-color 140ms ease;
       }
 
       #frameBorder.warn {
-        border-color: #374151;
+        border-color: #111111;
         border-style: dashed;
       }
     </style>

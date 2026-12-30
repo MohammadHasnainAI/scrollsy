@@ -1,6 +1,6 @@
 const fs = require('fs');
 const path = require('path');
-const { nativeImage } = require('electron');
+const { app, nativeImage } = require('electron');
 
 const SLICE_TARGET_HEIGHT = 1800;
 const SLICE_TRIGGER_HEIGHT = 2200;
@@ -12,103 +12,181 @@ const SEAM_SEARCH_RADIUS = 180;
  */
 function toUnpackedPath(p) {
   if (!p) return p;
-  return p.replace(/app\.asar([/\\])/i, 'app.asar.unpacked$1');
+  return p.replace(/app\.asar([/\\]|$)/i, 'app.asar.unpacked$1');
 }
 
 /**
- * Returns candidate node_modules directories in priority order
- * (packaged app.asar.unpacked first, then local dev node_modules).
+ * Computes candidate root directories containing node_modules in priority order.
  */
-function getNodeModulesCandidates() {
+function getAppBaseCandidates() {
   const candidates = [];
-  if (process.resourcesPath) {
-    candidates.push(path.join(process.resourcesPath, 'app.asar.unpacked', 'node_modules'));
+
+  if (app && app.isPackaged) {
+    try {
+      const appPath = app.getAppPath();
+      candidates.push(toUnpackedPath(appPath));
+      candidates.push(appPath);
+    } catch {
+      // Ignore if app.getAppPath is unavailable
+    }
+  } else if (app) {
+    try {
+      candidates.push(app.getAppPath());
+    } catch {
+      // Ignore
+    }
   }
-  candidates.push(toUnpackedPath(path.join(__dirname, 'node_modules')));
-  candidates.push(path.join(__dirname, 'node_modules'));
+
+  if (process.resourcesPath) {
+    candidates.push(path.join(process.resourcesPath, 'app.asar.unpacked'));
+  }
+
+  candidates.push(toUnpackedPath(__dirname));
+  candidates.push(__dirname);
 
   const seen = new Set();
   return candidates.filter((dir) => {
-    const key = path.normalize(dir);
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return fs.existsSync(dir);
+    if (!dir) return false;
+    const norm = path.normalize(dir);
+    if (seen.has(norm)) return false;
+    seen.add(norm);
+    return true;
   });
 }
 
-function findPackageDir(packageName) {
-  for (const nm of getNodeModulesCandidates()) {
-    const dir = path.join(nm, packageName);
-    if (fs.existsSync(path.join(dir, 'package.json'))) {
+function fileExists(p) {
+  try {
+    return Boolean(p && fs.existsSync(p));
+  } catch {
+    return false;
+  }
+}
+
+function findDirContaining(candidates, label) {
+  for (const dir of candidates) {
+    if (dir && fileExists(dir)) {
       return dir;
     }
   }
-  try {
-    return path.dirname(toUnpackedPath(require.resolve(`${packageName}/package.json`)));
-  } catch {
-    return null;
-  }
+  const tried = candidates.filter(Boolean).join(' | ');
+  throw new Error(`Missing ${label}. Checked: ${tried}`);
 }
 
 /**
- * Locates the bundled offline English traineddata folder inside @tesseract.js-data/eng.
+ * Resolves all local Tesseract.js runtime files (module, worker script, core folder,
+ * and English traineddata) inside app.asar.unpacked (packaged) or node_modules (dev).
  * Never downloads anything from the internet.
  */
-function resolveOfflineEngData(engPkgDir) {
-  const pkgDir = engPkgDir || findPackageDir('@tesseract.js-data/eng');
-  if (!pkgDir) {
-    throw new Error('Offline English language files are missing inside Scrollsy. Please reinstall the app.');
-  }
-
-  const candidates = [
-    path.join(pkgDir, '4.0.0_best_int'),
-    path.join(pkgDir, '4.0.0'),
-    path.join(pkgDir, '4.0.0_fast'),
-    pkgDir,
-  ];
-
-  for (const dir of candidates) {
-    if (fs.existsSync(path.join(dir, 'eng.traineddata.gz'))) {
-      return { langPath: dir, gzip: true };
-    }
-    if (fs.existsSync(path.join(dir, 'eng.traineddata'))) {
-      return { langPath: dir, gzip: false };
-    }
-  }
-
-  throw new Error('Offline English language file (eng.traineddata) was not found inside Scrollsy.');
-}
-
-/**
- * Locates all local Tesseract.js runtime files (module, worker script, core WASM folder,
- * and English traineddata) inside the unpacked app bundle.
- */
 function resolveOfflineTesseract() {
-  const tesseractDir = findPackageDir('tesseract.js');
-  if (!tesseractDir) {
-    throw new Error('Offline text reader (tesseract.js) is missing inside Scrollsy. Please reinstall the app.');
+  const bases = getAppBaseCandidates();
+
+  // 1. Locate tesseract.js package directory
+  const tesseractCandidates = [];
+  for (const base of bases) {
+    tesseractCandidates.push(path.join(base, 'node_modules', 'tesseract.js'));
+  }
+  try {
+    const resolved = toUnpackedPath(require.resolve('tesseract.js/package.json'));
+    tesseractCandidates.push(path.dirname(resolved));
+  } catch {
+    // Fallback already listed above
   }
 
-  const coreDir = findPackageDir('tesseract.js-core');
-  if (!coreDir) {
-    throw new Error('Offline text reader core files are missing inside Scrollsy. Please reinstall the app.');
-  }
+  const tesseractDir = findDirContaining(
+    tesseractCandidates.filter((d) => fileExists(path.join(d, 'package.json'))),
+    'tesseract.js package'
+  ).replace(/[/\\]+$/, '');
 
-  const nodeWorkerCandidates = [
+  // Double-check worker script exists
+  const workerCandidates = [
     path.join(tesseractDir, 'src', 'worker-script', 'node', 'index.js'),
-    path.join(tesseractDir, 'dist', 'worker.min.js'),
+    ...bases.map((b) => path.join(b, 'node_modules', 'tesseract.js', 'src', 'worker-script', 'node', 'index.js')),
+    ...bases.map((b) => path.join(b, 'node_modules', 'tesseract.js', 'dist', 'worker.min.js')),
   ];
-  const workerPath = nodeWorkerCandidates.find((p) => fs.existsSync(p));
+  const workerPath = workerCandidates.find((p) => fileExists(p));
   if (!workerPath) {
-    throw new Error('Offline text reader worker script is missing inside Scrollsy.');
+    throw new Error(`Missing OCR worker script. Checked: ${workerCandidates.slice(0, 4).join(' | ')}`);
   }
 
-  const { langPath, gzip } = resolveOfflineEngData();
+  // 2. Locate tesseract.js-core directory (hoisted, nested under tesseract.js, or via require.resolve)
+  const coreCandidates = [];
+  for (const base of bases) {
+    coreCandidates.push(path.join(base, 'node_modules', 'tesseract.js-core'));
+  }
+  coreCandidates.push(path.join(tesseractDir, 'node_modules', 'tesseract.js-core'));
+  try {
+    const resolvedCore = toUnpackedPath(require.resolve('tesseract.js-core/package.json'));
+    coreCandidates.push(path.dirname(resolvedCore));
+  } catch {
+    // Keep scanning explicit candidates
+  }
+
+  const corePath = coreCandidates.find((dir) => {
+    if (!fileExists(dir)) return false;
+    return (
+      fileExists(path.join(dir, 'tesseract-core-simd-lstm.wasm.js')) ||
+      fileExists(path.join(dir, 'tesseract-core-lstm.wasm.js')) ||
+      fileExists(path.join(dir, 'tesseract-core-simd.wasm.js')) ||
+      fileExists(path.join(dir, 'tesseract-core.wasm.js'))
+    );
+  });
+
+  if (!corePath) {
+    throw new Error(`Missing tesseract.js-core files. Checked: ${coreCandidates.join(' | ')}`);
+  }
+
+  // 3. Locate @tesseract.js-data/eng folder containing eng.traineddata.gz (or eng.traineddata)
+  const engRoots = [];
+  for (const base of bases) {
+    engRoots.push(path.join(base, 'node_modules', '@tesseract.js-data', 'eng'));
+  }
+  engRoots.push(path.join(tesseractDir, 'node_modules', '@tesseract.js-data', 'eng'));
+  try {
+    const resolvedEng = toUnpackedPath(require.resolve('@tesseract.js-data/eng/package.json'));
+    engRoots.push(path.dirname(resolvedEng));
+  } catch {
+    // Keep scanning explicit candidates
+  }
+
+  let langPath = null;
+  let gzip = true;
+  const checkedLangFiles = [];
+
+  for (const root of engRoots) {
+    const subdirs = [
+      path.join(root, '4.0.0_best_int'),
+      path.join(root, '4.0.0'),
+      path.join(root, '4.0.0_fast'),
+      root,
+    ];
+    for (const dir of subdirs) {
+      const gzFile = path.join(dir, 'eng.traineddata.gz');
+      const rawFile = path.join(dir, 'eng.traineddata');
+      checkedLangFiles.push(gzFile);
+      if (fileExists(gzFile)) {
+        langPath = dir;
+        gzip = true;
+        break;
+      }
+      if (fileExists(rawFile)) {
+        langPath = dir;
+        gzip = false;
+        break;
+      }
+    }
+    if (langPath) break;
+  }
+
+  if (!langPath) {
+    throw new Error(
+      `Missing English language file (eng.traineddata.gz). Checked: ${checkedLangFiles.slice(0, 4).join(' | ') || engRoots.join(' | ')}`
+    );
+  }
 
   return {
     tesseractDir,
     workerPath,
-    coreDir,
+    corePath,
     langPath,
     gzip,
   };
@@ -180,11 +258,11 @@ function planVerticalSlices(bitmap, width, height) {
 
 /**
  * Extracts English text offline from a PNG file using Tesseract.js.
- * Loads worker, core WASM, and eng.traineddata strictly from local files inside the app.
+ * Loads worker, core WASM, and eng.traineddata.gz strictly from local files.
  */
 async function extractTextFromPng(pngPath, onProgress) {
-  if (!pngPath || !fs.existsSync(pngPath)) {
-    throw new Error('No captured screenshot file was found. Please take a new screenshot.');
+  if (!pngPath || !fileExists(pngPath)) {
+    throw new Error(`Screenshot file not found: ${pngPath || '(empty)'}`);
   }
 
   const img = nativeImage.createFromPath(pngPath);
@@ -209,12 +287,12 @@ async function extractTextFromPng(pngPath, onProgress) {
     createWorker = mod && mod.createWorker;
   } catch (err) {
     throw new Error(
-      `Could not start the offline text reader: ${err && err.message ? err.message : 'missing module'}`
+      `Could not load tesseract.js from ${offline.tesseractDir}: ${err && err.message ? err.message : 'unknown error'}`
     );
   }
 
   if (typeof createWorker !== 'function') {
-    throw new Error('Offline text reader failed to load properly.');
+    throw new Error(`Offline text reader failed to initialize from ${offline.tesseractDir}.`);
   }
 
   let slices = [{ y: 0, height }];
@@ -230,6 +308,7 @@ async function extractTextFromPng(pngPath, onProgress) {
 
   const workerOptions = {
     workerPath: offline.workerPath,
+    corePath: offline.corePath,
     langPath: offline.langPath,
     gzip: offline.gzip,
     cacheMethod: 'none',
@@ -260,8 +339,8 @@ async function extractTextFromPng(pngPath, onProgress) {
     const detail = lastWorkerError || (err && err.message ? err.message : '');
     throw new Error(
       detail
-        ? `Could not load the offline English text reader (${detail}).`
-        : 'Could not load the offline English text reader.'
+        ? `Could not start offline OCR (${detail}).`
+        : `Could not start offline OCR (worker: ${offline.workerPath}).`
     );
   }
 
@@ -321,7 +400,7 @@ async function extractTextFromPng(pngPath, onProgress) {
 module.exports = {
   extractTextFromPng,
   planVerticalSlices,
-  resolveOfflineEngData,
   resolveOfflineTesseract,
   toUnpackedPath,
+  getAppBaseCandidates,
 };

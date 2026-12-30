@@ -36,6 +36,7 @@ if (!gotSingleLock) {
   let isStartingCapture = false;
   let shortcutRegistered = true;
   let isExtractingText = false;
+  let isFinishingScroll = false;
 
   let overlayWindows = [];
   let overlaySnapshots = new Map();
@@ -262,7 +263,7 @@ if (!gotSingleLock) {
       minHeight: 460,
       show: false,
       title: 'Scrollsy',
-      backgroundColor: '#f4f5f6',
+      backgroundColor: '#F7F7F5',
       icon: loadAssetIcon('icon.png'),
       autoHideMenuBar: true,
       webPreferences: {
@@ -449,7 +450,7 @@ if (!gotSingleLock) {
   }
 
   async function startCaptureFlow() {
-    if (scrollState.active || isStartingCapture) {
+    if (scrollState.active || isStartingCapture || isFinishingScroll) {
       return;
     }
 
@@ -573,7 +574,7 @@ if (!gotSingleLock) {
     return image.crop({ x, y, width, height });
   }
 
-  function showPreviewFromPngBuffer(pngBuffer, width, height, mode) {
+  function showPreviewFromPngBuffer(pngBuffer, width, height, mode, meta) {
     const oldPath = lastCapture.pngPath;
     const tempPath = path.join(app.getPath('temp'), `scrollsy-preview-${Date.now()}.png`);
 
@@ -593,6 +594,7 @@ if (!gotSingleLock) {
     cleanupTempPreview(oldPath);
 
     const fileUrl = `${pathToFileURL(tempPath).toString()}?t=${Date.now()}`;
+    const extra = meta || {};
 
     showMainWindow('preview');
     const sendPreview = () => {
@@ -602,6 +604,8 @@ if (!gotSingleLock) {
           width,
           height,
           mode,
+          framesCount: extra.framesCount || 1,
+          hadNoOverlap: Boolean(extra.hadNoOverlap),
         });
       }
     };
@@ -715,12 +719,10 @@ if (!gotSingleLock) {
     });
     applyExactDisplayBounds(scrollFrameWindow, freshDisplay);
     scrollFrameWindow.setAlwaysOnTop(true, 'screen-saver');
-    scrollFrameWindow.setIgnoreMouseEvents(true);
-    try {
-      scrollFrameWindow.setContentProtection(true);
-    } catch {
-      // Ignore if unavailable
-    }
+    scrollFrameWindow.setIgnoreMouseEvents(true, { forward: true });
+    scrollFrameWindow.setFocusable(false);
+    // Border is drawn strictly 5px outside the capture rect; omit setContentProtection on this
+    // fullscreen window so older Windows builds/VMs never render it as a black screen in captures.
     if (IS_MAC) {
       scrollFrameWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
     }
@@ -732,12 +734,12 @@ if (!gotSingleLock) {
         !scrollFrameWindow.isDestroyed()
       ) {
         applyExactDisplayBounds(scrollFrameWindow, freshDisplay);
-        scrollFrameWindow.setIgnoreMouseEvents(true);
+        scrollFrameWindow.setIgnoreMouseEvents(true, { forward: true });
         scrollFrameWindow.setFocusable(false);
         scrollFrameWindow.webContents.send('scroll-frame:init', { rect: scrollState.rect });
         scrollFrameWindow.showInactive();
-        // Re-apply after showing so wheel events pass through reliably on both Windows and Mac.
-        scrollFrameWindow.setIgnoreMouseEvents(true);
+        // Re-apply after showing so wheel events pass straight through anywhere inside the selection.
+        scrollFrameWindow.setIgnoreMouseEvents(true, { forward: true });
       }
     });
     scrollFrameWindow.loadFile(path.join(__dirname, 'renderer', 'scroll-frame.html'));
@@ -819,16 +821,17 @@ if (!gotSingleLock) {
         }
       }
       if (scrollState.active && scrollState.sessionId === sessionId) {
-        scrollState.timer = setTimeout(tick, 180);
+        scrollState.timer = setTimeout(tick, 500);
       }
     };
 
-    // Capture the initial frame right away so clicking Done quickly still produces a crisp image.
-    scrollState.timer = setTimeout(tick, 20);
+    // Capture the initial frame right away, then automatically every 500ms while scrolling.
+    scrollState.timer = setTimeout(tick, 40);
   }
 
   async function finishScrollingCapture() {
-    if (!scrollState.active) return;
+    if (!scrollState.active || isFinishingScroll) return;
+    isFinishingScroll = true;
     const stitcher = scrollState.stitcher;
     const targetDisplay = scrollState.display;
     const targetRect = scrollState.rect;
@@ -849,13 +852,14 @@ if (!gotSingleLock) {
 
     // Wait briefly if an earlier tick is still capturing so stitcher.addFrame never races.
     let waited = 0;
-    while (scrollState.capturing && waited < 500) {
+    while (scrollState.capturing && waited < 600) {
       await wait(40);
       waited += 40;
     }
 
     try {
-      await wait(60);
+      // Wait 500ms after Done so the final scroll position settles cleanly before capturing.
+      await wait(500);
       if (targetDisplay && targetRect && stitcher) {
         const finalDisplay = await captureSingleDisplayImage(targetDisplay);
         if (finalDisplay && !finalDisplay.isEmpty()) {
@@ -871,6 +875,7 @@ if (!gotSingleLock) {
       // Keep frames captured before Done
     } finally {
       cleanupOverlays();
+      isFinishingScroll = false;
     }
 
     try {
@@ -898,7 +903,10 @@ if (!gotSingleLock) {
         showMainWindow('home');
         return;
       }
-      showPreviewFromPngBuffer(pngBuffer, result.width, result.height, 'scrolling');
+      showPreviewFromPngBuffer(pngBuffer, result.width, result.height, 'scrolling', {
+        framesCount: result.framesCount,
+        hadNoOverlap: result.hadNoOverlap,
+      });
     } catch {
       showMainWindow('home');
     }

@@ -26,14 +26,13 @@
         align-items: center;
         justify-content: space-between;
         gap: 10px;
-        height: 70px;
+        height: 68px;
         margin: 6px;
         padding: 8px 12px;
-        background: #1f2937;
-        color: #f9fafb;
-        border-radius: 16px;
-        border: 1px solid rgba(255, 255, 255, 0.16);
-        box-shadow: 0 12px 26px rgba(17, 24, 39, 0.4);
+        background: #111111;
+        color: #FFFFFF;
+        border-radius: 2px;
+        border: 2px solid #14532D;
       }
 
       .info {
@@ -48,7 +47,7 @@
       .title {
         font-size: 14px;
         font-weight: 800;
-        color: #ffffff;
+        color: #FFFFFF;
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
@@ -57,17 +56,17 @@
       .sub {
         font-size: 12px;
         font-weight: 600;
-        color: #d1d5db;
+        color: #E0E0E0;
         white-space: nowrap;
       }
 
       .bar.warn {
-        background: #374151;
-        border-color: #ffffff;
+        background: #111111;
+        border-color: #FFFFFF;
       }
 
       .bar.warn .sub {
-        color: #f3f4f6;
+        color: #E6F4EA;
       }
 
       .buttons {
@@ -85,17 +84,17 @@
         align-items: center;
         justify-content: center;
         gap: 6px;
-        height: 48px;
+        height: 44px;
         padding: 0 16px;
-        border-radius: 12px;
-        border: none;
+        border-radius: 2px;
+        border: 1px solid transparent;
         font-family: "Segoe UI", -apple-system, sans-serif;
-        font-size: 15px;
+        font-size: 14px;
         font-weight: 800;
         cursor: pointer;
         white-space: nowrap;
         -webkit-app-region: no-drag;
-        transition: transform 100ms ease, background-color 120ms ease;
+        transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
       }
 
       button svg {
@@ -103,31 +102,34 @@
       }
 
       button:active {
-        transform: scale(0.96);
+        transform: translateY(1px);
       }
 
       button:disabled {
-        opacity: 0.65;
+        opacity: 0.6;
         cursor: default;
       }
 
       #btnDone {
-        background: #166534;
-        color: #ffffff;
+        background: #14532D;
+        color: #FFFFFF;
       }
 
       #btnDone:hover {
-        background: #14532d;
+        background: #0F3F22;
       }
 
       #btnCancel {
-        background: #4b5563;
-        color: #f9fafb;
+        background: #FFFFFF;
+        color: #111111;
+        border-color: #FFFFFF;
         padding: 0 14px;
       }
 
       #btnCancel:hover {
-        background: #111827;
+        background: #E6F4EA;
+        border-color: #14532D;
+        color: #14532D;
       }
     </style>
   </head>
@@ -140,14 +142,14 @@
 
       <div class="buttons">
         <button id="btnDone" type="button">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <polyline points="20 6 9 17 4 12" />
           </svg>
           <span>Done</span>
         </button>
 
         <button id="btnCancel" type="button">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <line x1="18" y1="6" x2="6" y2="18" />
             <line x1="6" y1="6" x2="18" y2="18" />
           </svg>

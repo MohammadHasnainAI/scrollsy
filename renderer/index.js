@@ -25,6 +25,7 @@
   const previewStage = document.getElementById('previewStage');
   const previewImg = document.getElementById('previewImg');
   const previewSize = document.getElementById('previewSize');
+  const previewWarnBanner = document.getElementById('previewWarnBanner');
   const btnToggleZoom = document.getElementById('btnToggleZoom');
   const copyLabel = document.getElementById('copyLabel');
   const saveLabel = document.getElementById('saveLabel');
@@ -241,13 +242,19 @@
   });
 
   btnCopyText.addEventListener('click', async () => {
-    const res = await window.scrollsy.copyText(ocrTextBox.value);
-    if (res && res.ok) {
-      btnCopyText.textContent = 'Copied!';
-      setTimeout(() => {
-        btnCopyText.textContent = 'Copy All';
-      }, 1600);
+    try {
+      const res = await window.scrollsy.copyText(ocrTextBox.value);
+      if (res && res.ok) {
+        btnCopyText.textContent = 'Copied!';
+      } else {
+        btnCopyText.textContent = 'Copy failed';
+      }
+    } catch {
+      btnCopyText.textContent = 'Copy failed';
     }
+    setTimeout(() => {
+      btnCopyText.textContent = 'Copy All';
+    }, 1600);
   });
 
   btnCloseOcr.addEventListener('click', () => {
@@ -338,7 +345,19 @@
   window.scrollsy.onPreviewReady((payload) => {
     previewImg.src = payload.dataUrl;
     const modeLabel = payload.mode === 'scrolling' ? 'Scrolling' : 'Normal';
-    previewSize.textContent = `${modeLabel} · ${payload.width} × ${payload.height} px`;
+    const partsLabel =
+      payload.mode === 'scrolling' && payload.framesCount > 1
+        ? ` · ${payload.framesCount} parts`
+        : '';
+    previewSize.textContent = `${modeLabel} · ${payload.width} × ${payload.height} px${partsLabel}`;
+    const showScrollWarn = Boolean(payload.mode === 'scrolling' && payload.hadNoOverlap);
+    previewWarnBanner.hidden = !showScrollWarn;
+    if (showScrollWarn) {
+      previewWarnBanner.textContent =
+        (payload.framesCount || 1) <= 1
+          ? 'Scroll slower! No overlap was found between scrolls, so only one screen was saved.'
+          : 'Scroll slower! Some parts moved too fast and could not be joined.';
+    }
     state.fitMode = true;
     previewStage.classList.add('fit-mode');
     previewStage.classList.remove('actual-mode');
