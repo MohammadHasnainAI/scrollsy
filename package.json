@@ -72,13 +72,7 @@
       "hardenedRuntime": false,
       "gatekeeperAssess": false,
       "target": [
-        {
-          "target": "dmg",
-          "arch": [
-            "x64",
-            "arm64"
-          ]
-        }
+        "dmg"
       ],
       "artifactName": "Scrollsy-${version}-Mac-${arch}.${ext}",
       "extendInfo": {
