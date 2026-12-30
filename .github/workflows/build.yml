@@ -1,0 +1,130 @@
+name: Build and Release Scrollsy
+
+on:
+  push:
+    branches:
+      - main
+      - master
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    name: Windows Installer (.exe)
+    runs-on: windows-latest
+    steps:
+      - name: Get project code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install packages
+        run: npm install
+
+      - name: Build Windows .exe installer
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: npx electron-builder --win --x64 --publish never
+
+      - name: Upload Windows Installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Scrollsy-Windows-Installer
+          path: dist/*.exe
+          if-no-files-found: error
+
+  build-mac:
+    name: Mac Installers (.dmg Intel + Apple Silicon)
+    runs-on: macos-latest
+    steps:
+      - name: Get project code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install packages
+        run: npm install
+
+      - name: Build & ad-hoc sign Mac .dmg (Intel x64 and Apple Silicon arm64)
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: npx electron-builder --mac --x64 --arm64 --publish never
+
+      - name: Upload Mac Installers artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Scrollsy-Mac-Installers
+          path: dist/*.dmg
+          if-no-files-found: error
+
+  publish-release:
+    name: Publish Public GitHub Release
+    needs: [build-windows, build-mac]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Get project code
+        uses: actions/checkout@v4
+
+      - name: Download Windows Installer
+        uses: actions/download-artifact@v4
+        with:
+          name: Scrollsy-Windows-Installer
+          path: release-files
+
+      - name: Download Mac Installers
+        uses: actions/download-artifact@v4
+        with:
+          name: Scrollsy-Mac-Installers
+          path: release-files
+
+      - name: Pick release version tag
+        id: version
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+          else
+            PKG_VER=$(node -p "require('./package.json').version")
+            TAG="v${PKG_VER}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Create or update public GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: Scrollsy ${{ steps.version.outputs.tag }}
+          draft: false
+          prerelease: false
+          make_latest: "true"
+          files: |
+            release-files/*.exe
+            release-files/*.dmg
+          body: |
+            ## Scrollsy ${{ steps.version.outputs.tag }}
+
+            Offline screenshot, scrolling capture, and English text extraction app.
+
+            - **Windows:** `Scrollsy-*-Windows-Setup.exe`
+            - **Mac (Apple chip / arm64):** `Scrollsy-*-Mac-arm64.dmg`
+            - **Mac (Intel chip / x64):** `Scrollsy-*-Mac-x64.dmg`
+
+            ### Privacy & Usage
+            - Screenshots and extracted text stay on your computer.
+            - Scrollsy does not collect, track, or upload anything.
+            - Only capture content you are allowed to.
+
+            ### First-time opening notes
+            - **Windows:** If prompted by SmartScreen, select **More info**, then **Run anyway**.
+            - **Mac:** Open the `.dmg`, drag **Scrollsy** to **Applications**. If blocked on first launch, open **System Settings -> Privacy & Security** and select **Open Anyway**. Then allow **Screen Recording** for **Scrollsy** and restart the app.
